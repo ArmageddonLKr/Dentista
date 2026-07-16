@@ -1,4 +1,4 @@
-const CACHE_NAME = 'av-agenda-v5';
+const CACHE_NAME = 'av-agenda-v6';
 // Relative URLs so the SW works whether hosted at the domain root or a subpath
 // (e.g. GitHub Pages: user.github.io/dentista/). They resolve against the SW scope.
 const ASSETS = [
@@ -6,6 +6,7 @@ const ASSETS = [
   './index.html',
   './style.css',
   './app.js',
+  './supabase-config.js',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -42,6 +43,9 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
+  // Never intercept cross-origin requests (Supabase REST/Auth/Realtime, CDN scripts, etc.).
+  // Caching those here would risk serving stale API data instead of live appointments.
+  if (new URL(e.request.url).origin !== self.location.origin) return;
 
   if (isCritical(e.request.url)) {
     // Network-first: always try network, fall back to cache
