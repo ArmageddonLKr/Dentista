@@ -22,6 +22,7 @@ const DAYS_PT = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
 const MONTHS_PT = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const STORAGE_KEY = 'av_appointments';
 const SETTINGS_KEY = 'av_settings';
+const LAST_EXPORT_KEY = 'av_last_export';
 
 // ── STATE ──────────────────────────────────────────────────
 let state = {
@@ -107,10 +108,11 @@ function avatarColor(name) {
 
 // ── STORAGE ────────────────────────────────────────────────
 function loadAll() {
+  let corrupted = false;
   try {
     const a = localStorage.getItem(STORAGE_KEY);
     state.appointments = a ? JSON.parse(a) : [];
-  } catch { state.appointments = []; }
+  } catch { state.appointments = []; corrupted = true; }
   try {
     const s = localStorage.getItem(SETTINGS_KEY);
     if (s) {
@@ -121,7 +123,13 @@ function loadAll() {
       state.workEnd = p.workEnd ?? 18;
       state.summaryTime = p.summaryTime ?? 8;
     }
-  } catch {}
+  } catch { corrupted = true; }
+  // Data is stored only in this browser's localStorage (no server/cloud sync),
+  // so a parse failure here means real data may have been lost — tell the user
+  // instead of silently opening an empty agenda.
+  if (corrupted) {
+    setTimeout(() => showToast('Alguns dados salvos estavam corrompidos e não puderam ser carregados.', 5000), 1400);
+  }
 }
 function saveAppointments() {
   try {
@@ -832,11 +840,15 @@ function renderSettings(wrap) {
 
     <div class="set-section">
       <div class="set-section-title">Dados</div>
+      <div class="data-local-notice">
+        ${iconSVG('info')}
+        <span>Seus agendamentos ficam salvos <strong>somente neste aparelho e neste navegador</strong> — não sincronizam automaticamente com outro celular, tablet ou computador. Para usar em outro aparelho, ou para não perder nada se trocar de aparelho, exporte um backup e importe-o lá.</span>
+      </div>
       <div class="set-card">
         <div class="set-item">
           <div class="set-item-l">
             <div class="set-icon">${iconSVG('download')}</div>
-            <div><div class="set-lbl">Exportar agenda</div><div class="set-sub">Salvar todos os agendamentos em JSON</div></div>
+            <div><div class="set-lbl">Exportar agenda</div><div class="set-sub">${lastExportLabel()}</div></div>
           </div>
           <button class="ac-btn" id="export-btn" style="flex:none">Exportar</button>
         </div>
@@ -1231,6 +1243,14 @@ function renderPatientModal(name) {
 }
 
 // ── EXPORT / IMPORT ────────────────────────────────────────
+function lastExportLabel() {
+  const ts = localStorage.getItem(LAST_EXPORT_KEY);
+  if (!ts) return 'Nunca exportado · salve um backup para usar em outro aparelho';
+  const days = Math.floor((Date.now() - parseInt(ts)) / 86400000);
+  if (days <= 0) return 'Último backup: hoje';
+  if (days === 1) return 'Último backup: ontem';
+  return `Último backup: há ${days} dias`;
+}
 function exportData() {
   const data = {appointments:state.appointments, exportedAt:isoNow(), version:'1.0'};
   const blob = new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
@@ -1238,7 +1258,9 @@ function exportData() {
   const a = document.createElement('a');
   a.href=url; a.download=`av-agenda-${today()}.json`; a.click();
   URL.revokeObjectURL(url);
+  localStorage.setItem(LAST_EXPORT_KEY, Date.now().toString());
   showToast('Dados exportados!');
+  renderSettings();
 }
 function importData(e) {
   const file = e.target.files[0];
@@ -1294,6 +1316,7 @@ function iconSVG(name, size=20) {
     'users': `<svg ${s}><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
     'settings': `<svg ${s}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
     'bell': `<svg ${s}><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`,
+    'info': `<svg ${s}><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>`,
     'sun': `<svg ${s}><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>`,
     'download': `<svg ${s}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
     'upload': `<svg ${s}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`,

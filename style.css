@@ -214,6 +214,12 @@ select {
 textarea { resize:vertical; min-height:76px; }
 label { display:block; font-size:13px; font-weight:600; color:var(--tx2); margin-bottom:5px; }
 
+/* ── FOCUS VISIBILITY (keyboard navigation) ── */
+button:focus-visible, a:focus-visible, [tabindex]:focus-visible,
+input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline:2px solid var(--bdr-a); outline-offset:2px; border-radius:var(--r-sm);
+}
+
 /* ── SCROLLBARS ── */
 ::-webkit-scrollbar { width:4px; height:4px; }
 ::-webkit-scrollbar-thumb { background:var(--scr); border-radius:2px; }
@@ -286,6 +292,8 @@ label { display:block; font-size:13px; font-weight:600; color:var(--tx2); margin
   overflow-y:auto; transition:background var(--txs);
 }
 @media(min-width:768px){ .sidebar{display:flex;} }
+/* Tablets (768–1099px): narrower sidebar so more room stays for content */
+@media(min-width:768px) and (max-width:1099px){ :root{--sb:212px;} }
 .sidebar-nav { padding:var(--sp-md) 0; flex:1; }
 .sb-item {
   display:flex; align-items:center; gap:11px;
@@ -561,6 +569,11 @@ label { display:block; font-size:13px; font-weight:600; color:var(--tx2); margin
 .pat-search svg { position:absolute; left:12px; top:50%; transform:translateY(-50%); width:17px; height:17px; color:var(--tx3); pointer-events:none; }
 .pat-search input { padding-left:40px; }
 .pat-list { display:flex; flex-direction:column; gap:var(--sp-sm); }
+/* Tablet/desktop: use the extra width for a 2-column (3 on large desktop) grid instead of one long list.
+   Starts at 900px (not the usual 768px tablet breakpoint) — narrower than that, a column isn't wide
+   enough for avatar + name + the 3 action buttons without clipping past the card edge. */
+@media(min-width:900px){ .pat-list{ display:grid; grid-template-columns:repeat(2,1fr); align-content:start; } }
+@media(min-width:1200px){ .pat-list{ grid-template-columns:repeat(3,1fr); } }
 .pat-item {
   background:var(--bg-card); border:1px solid var(--bdr);
   border-radius:var(--r-md); padding:12px var(--sp-md);
@@ -589,6 +602,14 @@ label { display:block; font-size:13px; font-weight:600; color:var(--tx2); margin
 /* ── SETTINGS ── */
 .set-section { margin-bottom:var(--sp-lg); }
 .set-section-title { font-size:11px; font-weight:700; color:var(--tx3); text-transform:uppercase; letter-spacing:1.2px; margin-bottom:var(--sp-sm); }
+.data-local-notice {
+  display:flex; align-items:flex-start; gap:9px;
+  background:var(--bg-card); border:1px solid var(--bdr-a);
+  border-radius:var(--r-md); padding:11px 12px;
+  margin-bottom:var(--sp-sm); font-size:12px; line-height:1.5; color:var(--tx2);
+}
+.data-local-notice svg { width:17px; height:17px; flex-shrink:0; margin-top:1px; color:var(--acc); }
+.data-local-notice strong { color:var(--tx1); }
 .set-card { background:var(--bg-card); border:1px solid var(--bdr); border-radius:var(--r-md); overflow:hidden; }
 .set-item {
   display:flex; align-items:center; justify-content:space-between;
@@ -827,6 +848,16 @@ label { display:block; font-size:13px; font-weight:600; color:var(--tx2); margin
 @media(min-width:1200px){
   :root{--sb:280px;}
   .view-wrap{max-width:960px;}
+}
+
+/* Phones in landscape (short viewport height): shrink the nav/FAB so more
+   room is left for content instead of two chunky fixed bars. */
+@media(max-width:900px) and (max-height:480px) and (orientation:landscape){
+  :root{ --nav:52px; --fab:46px; }
+  .bottom-nav .nav-btn{ flex-direction:row; gap:6px; font-size:9px; }
+  .bottom-nav .nav-btn svg{ width:18px; height:18px; }
+  .bottom-nav .nav-btn-badge{ position:static; margin-left:2px; }
+  .fab{ bottom:calc(var(--nav) + 8px + env(safe-area-inset-bottom,0px)); }
 }
 
 /* ── TOGGLE THUMB ── */
