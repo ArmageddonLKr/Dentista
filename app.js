@@ -964,7 +964,7 @@ function renderSettings(wrap) {
       <div class="data-local-notice">
         ${iconSVG('info')}
         <span>${sb
-          ? 'Seus agendamentos ficam salvos <strong>na nuvem</strong> e sincronizam automaticamente em qualquer aparelho conectado com esta conta. Exportar um backup continua sendo uma boa ideia de vez em quando.'
+          ? 'Seus agendamentos ficam salvos <strong>na nuvem</strong> e sincronizam automaticamente em qualquer aparelho onde este app estiver instalado. Exportar um backup continua sendo uma boa ideia de vez em quando.'
           : 'Sincronização com a nuvem indisponível agora — os agendamentos estão sendo salvos <strong>somente neste aparelho e neste navegador</strong>. Exporte um backup para não perder nada.'}</span>
       </div>
       <div class="set-card">
@@ -992,16 +992,15 @@ function renderSettings(wrap) {
       </div>
     </div>
 
-    ${sb ? `
+    ${sb && state.userEmail ? `
     <div class="set-section">
-      <div class="set-section-title">Conta</div>
+      <div class="set-section-title">Sincronização</div>
       <div class="set-card">
         <div class="set-item">
           <div class="set-item-l">
-            <div class="set-icon">${iconSVG('users')}</div>
-            <div><div class="set-lbl">${esc(state.userEmail || 'Conectado')}</div><div class="set-sub">Mesma conta sincroniza em qualquer aparelho</div></div>
+            <div class="set-icon" style="background:rgba(39,174,96,.12);color:#27AE60">${iconSVG('check-circle')}</div>
+            <div><div class="set-lbl">Sincronizado com a nuvem</div><div class="set-sub">Os agendamentos aparecem automaticamente em qualquer aparelho com este app</div></div>
           </div>
-          <button class="ac-btn bad" id="signout-btn" style="flex:none">Sair</button>
         </div>
       </div>
     </div>` : ''}
@@ -1047,7 +1046,6 @@ function renderSettings(wrap) {
   wrap.querySelector('#export-btn').addEventListener('click',exportData);
   wrap.querySelector('#import-btn').addEventListener('click',()=>wrap.querySelector('#import-file').click());
   wrap.querySelector('#import-file').addEventListener('change',importData);
-  wrap.querySelector('#signout-btn')?.addEventListener('click', signOut);
   wrap.querySelector('#clear-btn').addEventListener('click',()=>{
     if(confirm('Apagar TODOS os agendamentos? Esta ação não pode ser desfeita.')){
       state.appointments=[];saveAppointments();renderView();showToast('Dados apagados.');
@@ -1473,82 +1471,22 @@ function iconSVG(name, size=20) {
   return icons[name]||icons['calendar'];
 }
 
-// ── AUTH GATE ──────────────────────────────────────────────
-// Blocks the app until the dentist is signed in — the same account on every
-// device is what makes the agenda sync instead of being stuck on localStorage.
-let _authMode = 'signin';
-
-function showAuthGate() {
-  document.getElementById('auth-ovl')?.classList.remove('hidden');
-  document.getElementById('app')?.setAttribute('aria-hidden', 'true');
-  document.getElementById('auth-email')?.focus();
-}
-function hideAuthGate() {
-  document.getElementById('auth-ovl')?.classList.add('hidden');
-  document.getElementById('app')?.removeAttribute('aria-hidden');
-}
-function setAuthError(msg) {
-  const el = document.getElementById('auth-err');
-  if (el) el.textContent = msg || '';
-}
-function translateAuthError(msg) {
-  if (!msg) return 'Não foi possível entrar. Tente novamente.';
-  if (/invalid login credentials/i.test(msg)) return 'E-mail ou senha incorretos.';
-  if (/already registered|already exists|user already/i.test(msg)) return 'Este e-mail já tem conta — tente entrar.';
-  if (/password.*(least|6|character)/i.test(msg)) return 'A senha precisa ter pelo menos 6 caracteres.';
-  if (/rate limit/i.test(msg)) return 'Muitas tentativas — aguarde um instante e tente novamente.';
-  if (/fetch|network|failed to fetch/i.test(msg)) return 'Sem conexão com a internet. Tente novamente.';
-  return msg;
-}
-function wireAuthForm() {
-  const form = document.getElementById('auth-form');
-  const toggle = document.getElementById('auth-toggle');
-  const sub = document.getElementById('auth-sub');
-  const submitBtn = document.getElementById('auth-submit');
-  if (!form) return;
-
-  toggle?.addEventListener('click', () => {
-    _authMode = _authMode === 'signin' ? 'signup' : 'signin';
-    submitBtn.textContent = _authMode === 'signin' ? 'Entrar' : 'Criar conta';
-    toggle.textContent = _authMode === 'signin' ? 'Ainda não tem conta? Criar agora' : 'Já tem conta? Entrar';
-    sub.textContent = _authMode === 'signin'
-      ? 'Entre com sua conta para acessar a mesma agenda em qualquer aparelho — celular, tablet ou computador.'
-      : 'Crie uma conta para acessar a mesma agenda em qualquer aparelho — celular, tablet ou computador.';
-    setAuthError('');
-  });
-
-  form.addEventListener('submit', async e => {
-    e.preventDefault();
-    if (!sb) { setAuthError('Sincronização indisponível no momento — verifique sua conexão.'); return; }
-    setAuthError('');
-    submitBtn.disabled = true;
-    const email = document.getElementById('auth-email').value.trim();
-    const password = document.getElementById('auth-password').value;
-    try {
-      const { error } = _authMode === 'signin'
-        ? await sb.auth.signInWithPassword({ email, password })
-        : await sb.auth.signUp({ email, password });
-      if (error) throw error;
-      if (_authMode === 'signup') {
-        const { data: { session } } = await sb.auth.getSession();
-        if (!session) {
-          setAuthError('Conta criada! Confira seu e-mail para confirmar o acesso e depois entre.');
-          submitBtn.disabled = false;
-          return;
-        }
-      }
-      hideAuthGate();
-      await startApp();
-    } catch (err) {
-      setAuthError(translateAuthError(err.message));
-      submitBtn.disabled = false;
-    }
-  });
-}
-async function signOut() {
-  if (!confirm('Sair da conta neste aparelho?')) return;
-  try { await sb?.auth.signOut(); } catch {}
-  location.reload();
+// ── CLOUD SIGN-IN ──────────────────────────────────────────
+// There's only one user of this app (Anderson), so there's no login screen —
+// the app signs itself in with a fixed account (window.AV_ACCOUNT_*, from
+// supabase-config.js) so every device syncs to the same agenda automatically.
+async function ensureCloudSignedIn() {
+  if (!sb || !window.AV_ACCOUNT_EMAIL) return false;
+  try {
+    const { data: { session } } = await sb.auth.getSession();
+    if (session) return true;
+    const { error } = await sb.auth.signInWithPassword({
+      email: window.AV_ACCOUNT_EMAIL, password: window.AV_ACCOUNT_PASSWORD,
+    });
+    return !error;
+  } catch {
+    return false;
+  }
 }
 
 // ── INSTALL PROMPT ─────────────────────────────────────────
@@ -1698,8 +1636,10 @@ function dismissSplash(onDone) {
     }, 650);
   });
 }
-// Runs once the dentist is signed in (or cloud sync isn't available at all,
-// in which case the app just runs local-only like it always did).
+// Boots the app straight away — no login screen. Cloud sign-in (with the
+// single fixed account) happens silently in the background; if it's not
+// available (offline, first run before the account exists yet), the app just
+// keeps running local-only like it did before cloud sync existed.
 async function startApp() {
   loadAll();
   applyTheme(state.theme);
@@ -1724,30 +1664,20 @@ async function startApp() {
   if (params.get('action')==='new') openModal('add',{});
   if (params.get('view')) switchView(params.get('view'));
 
-  // Pull the latest agenda from the cloud and keep listening for changes from other devices
-  const user = await cloudCurrentUser();
-  if (user) {
-    state.userEmail = user.email;
-    await syncFromCloud();
-    subscribeRealtime(user.id);
-  }
-}
-// Decides, at boot, whether to go straight into the app (session already
-// exists) or show the sign-in screen first.
-async function checkAuthAndBoot() {
-  if (!sb) { await startApp(); return; } // no cloud sync available — local-only mode
-  try {
-    const { data: { session } } = await sb.auth.getSession();
-    if (session) await startApp();
-    else dismissSplash(showAuthGate);
-  } catch {
-    await startApp();
+  // Sign in silently, then pull the latest agenda from the cloud and keep
+  // listening for changes made from other devices.
+  if (await ensureCloudSignedIn()) {
+    const user = await cloudCurrentUser();
+    if (user) {
+      state.userEmail = user.email;
+      await syncFromCloud();
+      subscribeRealtime(user.id);
+    }
   }
 }
 
 document.addEventListener('DOMContentLoaded', ()=>{
-  wireAuthForm();
-  checkAuthAndBoot();
+  startApp();
 
   // Nav buttons
   document.querySelectorAll('.nav-btn,.sb-item').forEach(btn=>{
