@@ -14,8 +14,11 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
   <link rel="stylesheet" href="style.css">
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-  <script src="supabase-config.js"></script>
+  <!-- defer: these must not block parsing/first paint (splash screen included) while the
+       CDN script downloads. `defer` still guarantees this order, and that all three run
+       before DOMContentLoaded — same as before, just non-blocking. -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js" defer></script>
+  <script src="supabase-config.js" defer></script>
 
   <!-- Critical CSS: inline so splash renders correctly even with old SW cache -->
   <style>
@@ -252,6 +255,6 @@
 @keyframes spin { to{transform:rotate(360deg)} }
 </style>
 
-<script src="app.js"></script>
+<script src="app.js" defer></script>
 </body>
 </html>

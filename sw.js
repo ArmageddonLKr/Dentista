@@ -1,4 +1,4 @@
-const CACHE_NAME = 'av-agenda-v6';
+const CACHE_NAME = 'av-agenda-v7';
 // Relative URLs so the SW works whether hosted at the domain root or a subpath
 // (e.g. GitHub Pages: user.github.io/dentista/). They resolve against the SW scope.
 const ASSETS = [
@@ -48,9 +48,11 @@ self.addEventListener('fetch', (e) => {
   if (new URL(e.request.url).origin !== self.location.origin) return;
 
   if (isCritical(e.request.url)) {
-    // Network-first: always try network, fall back to cache
+    // Network-first: always try network, fall back to cache. `cache:'reload'` bypasses
+    // the browser's own HTTP cache (GitHub Pages sends a several-minute Cache-Control),
+    // otherwise a deploy can silently keep serving an old index.html/app.js for a while.
     e.respondWith(
-      fetch(e.request).then((response) => {
+      fetch(e.request, { cache: 'reload' }).then((response) => {
         if (!response || response.status !== 200) throw new Error('bad response');
         const clone = response.clone();
         caches.open(CACHE_NAME).then((cache) => cache.put(e.request, clone));

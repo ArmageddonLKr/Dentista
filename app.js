@@ -1640,11 +1640,24 @@ function dismissSplash(onDone) {
 // single fixed account) happens silently in the background; if it's not
 // available (offline, first run before the account exists yet), the app just
 // keeps running local-only like it did before cloud sync existed.
+// Resolves with `undefined` after `ms` if `promise` hasn't settled yet, so a slow or
+// hung network call can't leave the boot flow (and the loading spinner) waiting forever.
+// The real promise keeps running in the background and still renders once it settles.
+function withTimeout(promise, ms) {
+  return Promise.race([
+    promise,
+    new Promise(resolve => setTimeout(() => resolve(undefined), ms)),
+  ]);
+}
 async function startApp() {
+  const hadLocalCache = !!localStorage.getItem(STORAGE_KEY);
   loadAll();
   applyTheme(state.theme);
   renderHeader();
-  renderView();
+  // Returning devices paint instantly from the local cache. A brand-new device keeps
+  // the boot spinner (already in the page's initial HTML) instead of flashing "Sem
+  // agendamentos" for a moment before the real data arrives from the cloud below.
+  if (hadLocalCache) renderView();
   updatePendingCount();
   dismissSplash(()=> document.getElementById('app')?.classList.add('booted'));
 
@@ -1664,16 +1677,19 @@ async function startApp() {
   if (params.get('action')==='new') openModal('add',{});
   if (params.get('view')) switchView(params.get('view'));
 
-  // Sign in silently, then pull the latest agenda from the cloud and keep
-  // listening for changes made from other devices.
-  if (await ensureCloudSignedIn()) {
+  // Sign in silently, then pull the latest agenda from the cloud and keep listening
+  // for changes made from other devices. Capped so a slow connection can't leave a
+  // first-time device stuck on the spinner indefinitely.
+  const signedIn = await withTimeout(ensureCloudSignedIn(), 8000);
+  if (signedIn) {
     const user = await cloudCurrentUser();
     if (user) {
       state.userEmail = user.email;
-      await syncFromCloud();
+      await withTimeout(syncFromCloud(), 8000);
       subscribeRealtime(user.id);
     }
   }
+  if (!hadLocalCache) renderView(); // guarantee at least one paint even if the cloud step above never resolved
 }
 
 document.addEventListener('DOMContentLoaded', ()=>{
