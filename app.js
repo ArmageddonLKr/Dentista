@@ -23,6 +23,111 @@ const MONTHS_PT = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho'
 const STORAGE_KEY = 'av_appointments';
 const SETTINGS_KEY = 'av_settings';
 const LAST_EXPORT_KEY = 'av_last_export';
+const CLOUD_SYNCED_KEY = 'av_cloud_synced';
+
+// ── CLOUD SYNC (Supabase) ──────────────────────────────────
+// `sb` stays null if the CDN script didn't load (e.g. first-ever visit with no
+// connection) — every call site below checks for that and just keeps the app
+// running in local-only mode, same as before cloud sync existed.
+const sb = (typeof supabase !== 'undefined' && window.SUPABASE_URL && window.SUPABASE_ANON_KEY)
+  ? supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY)
+  : null;
+let _realtimeChannel = null;
+
+function apptToDbRow(a, userId) {
+  return {
+    id: a.id, user_id: userId,
+    patient_name: a.patientName || '', patient_phone: a.patientPhone || null,
+    date: a.date, start_time: a.startTime, duration: a.duration || 30,
+    procedure: a.procedure || null, status: a.status || 'scheduled', notes: a.notes || null,
+  };
+}
+function apptFromDbRow(r) {
+  return {
+    id: r.id, patientName: r.patient_name, patientPhone: r.patient_phone,
+    date: r.date, startTime: (r.start_time || '').slice(0, 5), duration: r.duration,
+    procedure: r.procedure, status: r.status, notes: r.notes,
+    createdAt: r.created_at, updatedAt: r.updated_at,
+  };
+}
+async function cloudCurrentUser() {
+  if (!sb) return null;
+  try { const { data } = await sb.auth.getUser(); return data?.user || null; }
+  catch { return null; }
+}
+async function cloudUpsertAppt(a) {
+  if (!sb) return;
+  const user = await cloudCurrentUser();
+  if (!user) return;
+  const { error } = await sb.from('appointments').upsert(apptToDbRow(a, user.id));
+  if (error) throw error;
+}
+async function cloudDeleteAppt(id) {
+  if (!sb) return;
+  const { error } = await sb.from('appointments').delete().eq('id', id);
+  if (error) throw error;
+}
+async function cloudUpsertSettings() {
+  if (!sb) return;
+  const user = await cloudCurrentUser();
+  if (!user) return;
+  const { error } = await sb.from('settings').upsert({
+    user_id: user.id, theme: state.theme, notifications_enabled: state.notificationsEnabled,
+    work_start: state.workStart, work_end: state.workEnd, summary_time: state.summaryTime,
+  });
+  if (error) throw error;
+}
+// Pulls the latest agenda from the cloud (so any device logged into the same account
+// sees the same appointments), and — the very first time this account has no cloud
+// data yet — pushes up whatever was already saved locally instead of discarding it.
+async function syncFromCloud({ silent } = {}) {
+  if (!sb) return;
+  const user = await cloudCurrentUser();
+  if (!user) return;
+  try {
+    const [{ data: appts, error: e1 }, { data: settingsRow, error: e2 }] = await Promise.all([
+      sb.from('appointments').select('*').order('date').order('start_time'),
+      sb.from('settings').select('*').maybeSingle(),
+    ]);
+    if (e1) throw e1;
+    if (e2) throw e2;
+
+    if (!appts.length && state.appointments.length && !localStorage.getItem(CLOUD_SYNCED_KEY)) {
+      await Promise.all(state.appointments.map(a => cloudUpsertAppt(a).catch(() => {})));
+      showToast(`${state.appointments.length} agendamento(s) enviados para a nuvem.`, 3500);
+    } else {
+      state.appointments = appts.map(apptFromDbRow);
+      saveAppointments();
+    }
+
+    if (settingsRow) {
+      state.theme = settingsRow.theme || state.theme;
+      state.notificationsEnabled = settingsRow.notifications_enabled ?? state.notificationsEnabled;
+      state.workStart = settingsRow.work_start ?? state.workStart;
+      state.workEnd = settingsRow.work_end ?? state.workEnd;
+      state.summaryTime = settingsRow.summary_time ?? state.summaryTime;
+      saveSettings();
+      applyTheme(state.theme);
+    } else {
+      await cloudUpsertSettings().catch(() => {});
+    }
+
+    localStorage.setItem(CLOUD_SYNCED_KEY, '1');
+    renderView();
+    updatePendingCount();
+    if (state.notificationsEnabled) scheduleNotifications();
+  } catch {
+    if (!silent) showToast('Não foi possível sincronizar com a nuvem agora.', 3000);
+  }
+}
+// Live updates from other devices signed into the same account.
+function subscribeRealtime(userId) {
+  if (!sb || _realtimeChannel) return;
+  _realtimeChannel = sb.channel('appointments-changes')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'appointments', filter: `user_id=eq.${userId}` },
+      () => syncFromCloud({ silent: true }))
+    .subscribe();
+}
 
 // ── STATE ──────────────────────────────────────────────────
 let state = {
@@ -45,6 +150,7 @@ let state = {
   searchQuery: '',
   pendingCount: 0,
   notifTimers: [],
+  userEmail: null,
 };
 
 // ── HELPERS ────────────────────────────────────────────────
@@ -81,7 +187,14 @@ function endTime(startTime, duration) {
   const total = h*60+m+parseInt(duration);
   return `${String(Math.floor(total/60)).padStart(2,'0')}:${String(total%60).padStart(2,'0')}`;
 }
-function uid() { return Date.now().toString(36)+Math.random().toString(36).substr(2,6); }
+// Real UUIDs (not the old base36 string) so appointment IDs fit Supabase's `uuid` column.
+function uid() {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+    const r = Math.random()*16|0, v = c==='x'?r:(r&0x3|0x8);
+    return v.toString(16);
+  });
+}
 // Escape user-supplied text before injecting into innerHTML / attributes.
 function esc(v) {
   return String(v ?? '').replace(/[&<>"']/g, c => (
@@ -148,6 +261,7 @@ function saveSettings() {
       summaryTime: state.summaryTime,
     }));
   } catch {}
+  cloudUpsertSettings().catch(()=>{});
 }
 
 // ── APPOINTMENT CRUD ───────────────────────────────────────
@@ -163,24 +277,31 @@ function apptsByWeek(weekStart) {
 }
 function saveAppt(data) {
   const now = isoNow();
+  let saved;
   if (data.id) {
     const i = state.appointments.findIndex(a=>a.id===data.id);
-    if (i>-1) { state.appointments[i] = {...state.appointments[i], ...data, updatedAt:now}; }
+    if (i>-1) { state.appointments[i] = {...state.appointments[i], ...data, updatedAt:now}; saved = state.appointments[i]; }
   } else {
-    state.appointments.push({...data, id:uid(), status:'scheduled', createdAt:now, updatedAt:now});
+    saved = {...data, id:uid(), status:'scheduled', createdAt:now, updatedAt:now};
+    state.appointments.push(saved);
   }
   saveAppointments();
   scheduleNotifications();
   updatePendingCount();
+  if (saved) cloudUpsertAppt(saved).catch(()=>showToast('Salvo neste aparelho, mas não sincronizado (sem conexão?).', 3500));
 }
 function deleteAppt(id) {
   state.appointments = state.appointments.filter(a=>a.id!==id);
   saveAppointments();
   updatePendingCount();
+  cloudDeleteAppt(id).catch(()=>showToast('Removido neste aparelho, mas não sincronizado (sem conexão?).', 3500));
 }
 function updateStatus(id, status) {
   const a = getApptById(id);
-  if (a) { a.status = status; a.updatedAt = isoNow(); saveAppointments(); }
+  if (a) {
+    a.status = status; a.updatedAt = isoNow(); saveAppointments();
+    cloudUpsertAppt(a).catch(()=>showToast('Salvo neste aparelho, mas não sincronizado (sem conexão?).', 3500));
+  }
   updatePendingCount();
 }
 function uniquePatients() {
@@ -842,7 +963,9 @@ function renderSettings(wrap) {
       <div class="set-section-title">Dados</div>
       <div class="data-local-notice">
         ${iconSVG('info')}
-        <span>Seus agendamentos ficam salvos <strong>somente neste aparelho e neste navegador</strong> — não sincronizam automaticamente com outro celular, tablet ou computador. Para usar em outro aparelho, ou para não perder nada se trocar de aparelho, exporte um backup e importe-o lá.</span>
+        <span>${sb
+          ? 'Seus agendamentos ficam salvos <strong>na nuvem</strong> e sincronizam automaticamente em qualquer aparelho conectado com esta conta. Exportar um backup continua sendo uma boa ideia de vez em quando.'
+          : 'Sincronização com a nuvem indisponível agora — os agendamentos estão sendo salvos <strong>somente neste aparelho e neste navegador</strong>. Exporte um backup para não perder nada.'}</span>
       </div>
       <div class="set-card">
         <div class="set-item">
@@ -868,6 +991,20 @@ function renderSettings(wrap) {
         </div>
       </div>
     </div>
+
+    ${sb ? `
+    <div class="set-section">
+      <div class="set-section-title">Conta</div>
+      <div class="set-card">
+        <div class="set-item">
+          <div class="set-item-l">
+            <div class="set-icon">${iconSVG('users')}</div>
+            <div><div class="set-lbl">${esc(state.userEmail || 'Conectado')}</div><div class="set-sub">Mesma conta sincroniza em qualquer aparelho</div></div>
+          </div>
+          <button class="ac-btn bad" id="signout-btn" style="flex:none">Sair</button>
+        </div>
+      </div>
+    </div>` : ''}
 
     <div class="set-section">
       <div class="about-card">
@@ -910,6 +1047,7 @@ function renderSettings(wrap) {
   wrap.querySelector('#export-btn').addEventListener('click',exportData);
   wrap.querySelector('#import-btn').addEventListener('click',()=>wrap.querySelector('#import-file').click());
   wrap.querySelector('#import-file').addEventListener('change',importData);
+  wrap.querySelector('#signout-btn')?.addEventListener('click', signOut);
   wrap.querySelector('#clear-btn').addEventListener('click',()=>{
     if(confirm('Apagar TODOS os agendamentos? Esta ação não pode ser desfeita.')){
       state.appointments=[];saveAppointments();renderView();showToast('Dados apagados.');
@@ -1272,22 +1410,28 @@ function importData(e) {
       const raw = parsed.appointments||parsed;
       if (!Array.isArray(raw)) throw new Error('Formato inválido');
       // Keep only records that have at least a date, and normalize required fields
-      // so a malformed import can't break rendering/sorting later.
+      // so a malformed import can't break rendering/sorting later. IDs from exports
+      // made before cloud sync existed aren't real UUIDs, which the `appointments`
+      // table requires — regenerate those, but keep valid ones so re-importing the
+      // same (already-synced) file twice still dedupes correctly.
+      const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       const appts = raw
         .filter(a => a && typeof a === 'object' && a.date)
         .map(a => ({
           ...a,
-          id: a.id || uid(),
+          id: (a.id && UUID_RE.test(a.id)) ? a.id : uid(),
           status: STATUS_LABELS[a.status] ? a.status : 'scheduled',
           startTime: typeof a.startTime === 'string' ? a.startTime : '',
         }));
       if (!appts.length) { showToast('Nenhum agendamento válido no arquivo.'); return; }
       if (confirm(`Importar ${appts.length} agendamento(s)? Isso vai juntar com os dados atuais.`)) {
-        appts.forEach(a=>{ if(!state.appointments.find(x=>x.id===a.id)) state.appointments.push(a); });
+        const added = appts.filter(a=>!state.appointments.find(x=>x.id===a.id));
+        added.forEach(a=>state.appointments.push(a));
         saveAppointments();
         renderView();
         updatePendingCount();
-        showToast(`${appts.length} agendamentos importados!`);
+        showToast(`${added.length} agendamentos importados!`);
+        added.forEach(a=>cloudUpsertAppt(a).catch(()=>{}));
       }
     } catch { showToast('Arquivo inválido.'); }
   };
@@ -1327,6 +1471,84 @@ function iconSVG(name, size=20) {
     'grid': `<svg ${s}><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>`,
   };
   return icons[name]||icons['calendar'];
+}
+
+// ── AUTH GATE ──────────────────────────────────────────────
+// Blocks the app until the dentist is signed in — the same account on every
+// device is what makes the agenda sync instead of being stuck on localStorage.
+let _authMode = 'signin';
+
+function showAuthGate() {
+  document.getElementById('auth-ovl')?.classList.remove('hidden');
+  document.getElementById('app')?.setAttribute('aria-hidden', 'true');
+  document.getElementById('auth-email')?.focus();
+}
+function hideAuthGate() {
+  document.getElementById('auth-ovl')?.classList.add('hidden');
+  document.getElementById('app')?.removeAttribute('aria-hidden');
+}
+function setAuthError(msg) {
+  const el = document.getElementById('auth-err');
+  if (el) el.textContent = msg || '';
+}
+function translateAuthError(msg) {
+  if (!msg) return 'Não foi possível entrar. Tente novamente.';
+  if (/invalid login credentials/i.test(msg)) return 'E-mail ou senha incorretos.';
+  if (/already registered|already exists|user already/i.test(msg)) return 'Este e-mail já tem conta — tente entrar.';
+  if (/password.*(least|6|character)/i.test(msg)) return 'A senha precisa ter pelo menos 6 caracteres.';
+  if (/rate limit/i.test(msg)) return 'Muitas tentativas — aguarde um instante e tente novamente.';
+  if (/fetch|network|failed to fetch/i.test(msg)) return 'Sem conexão com a internet. Tente novamente.';
+  return msg;
+}
+function wireAuthForm() {
+  const form = document.getElementById('auth-form');
+  const toggle = document.getElementById('auth-toggle');
+  const sub = document.getElementById('auth-sub');
+  const submitBtn = document.getElementById('auth-submit');
+  if (!form) return;
+
+  toggle?.addEventListener('click', () => {
+    _authMode = _authMode === 'signin' ? 'signup' : 'signin';
+    submitBtn.textContent = _authMode === 'signin' ? 'Entrar' : 'Criar conta';
+    toggle.textContent = _authMode === 'signin' ? 'Ainda não tem conta? Criar agora' : 'Já tem conta? Entrar';
+    sub.textContent = _authMode === 'signin'
+      ? 'Entre com sua conta para acessar a mesma agenda em qualquer aparelho — celular, tablet ou computador.'
+      : 'Crie uma conta para acessar a mesma agenda em qualquer aparelho — celular, tablet ou computador.';
+    setAuthError('');
+  });
+
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!sb) { setAuthError('Sincronização indisponível no momento — verifique sua conexão.'); return; }
+    setAuthError('');
+    submitBtn.disabled = true;
+    const email = document.getElementById('auth-email').value.trim();
+    const password = document.getElementById('auth-password').value;
+    try {
+      const { error } = _authMode === 'signin'
+        ? await sb.auth.signInWithPassword({ email, password })
+        : await sb.auth.signUp({ email, password });
+      if (error) throw error;
+      if (_authMode === 'signup') {
+        const { data: { session } } = await sb.auth.getSession();
+        if (!session) {
+          setAuthError('Conta criada! Confira seu e-mail para confirmar o acesso e depois entre.');
+          submitBtn.disabled = false;
+          return;
+        }
+      }
+      hideAuthGate();
+      await startApp();
+    } catch (err) {
+      setAuthError(translateAuthError(err.message));
+      submitBtn.disabled = false;
+    }
+  });
+}
+async function signOut() {
+  if (!confirm('Sair da conta neste aparelho?')) return;
+  try { await sb?.auth.signOut(); } catch {}
+  location.reload();
 }
 
 // ── INSTALL PROMPT ─────────────────────────────────────────
@@ -1463,26 +1685,69 @@ function _renderObStep(sheet, step) {
 }
 
 // ── INIT ───────────────────────────────────────────────────
-document.addEventListener('DOMContentLoaded', ()=>{
+// Fades out the splash screen, then hands off to whichever screen comes next
+// (the booted app, or the auth gate — same transition either way).
+function dismissSplash(onDone) {
+  const splash = document.getElementById('splash');
+  if (!splash) { onDone(); return; }
+  requestAnimationFrame(()=>{
+    setTimeout(()=>{
+      splash.classList.add('out');
+      onDone();
+      setTimeout(()=>splash.remove(), 600);
+    }, 650);
+  });
+}
+// Runs once the dentist is signed in (or cloud sync isn't available at all,
+// in which case the app just runs local-only like it always did).
+async function startApp() {
   loadAll();
   applyTheme(state.theme);
   renderHeader();
   renderView();
+  updatePendingCount();
+  dismissSplash(()=> document.getElementById('app')?.classList.add('booted'));
 
-  // Dismiss splash screen and play the app entrance animation in sync.
-  const splash = document.getElementById('splash');
-  const appEl = document.getElementById('app');
-  if (splash) {
-    requestAnimationFrame(()=>{
-      setTimeout(()=>{
-        splash.classList.add('out');
-        if (appEl) appEl.classList.add('booted');
-        setTimeout(()=>splash.remove(), 600);
-      }, 650);
-    });
-  } else if (appEl) {
-    appEl.classList.add('booted');
+  // Onboarding (first visit only)
+  if (!localStorage.getItem(ONBOARD_KEY)) {
+    setTimeout(showOnboarding, 900);
   }
+
+  // Sync notification state with actual browser permission
+  if ('Notification' in window) {
+    if (Notification.permission !== 'granted') state.notificationsEnabled = false;
+    else if (state.notificationsEnabled) scheduleNotifications();
+  }
+
+  // Handle URL params
+  const params = new URLSearchParams(location.search);
+  if (params.get('action')==='new') openModal('add',{});
+  if (params.get('view')) switchView(params.get('view'));
+
+  // Pull the latest agenda from the cloud and keep listening for changes from other devices
+  const user = await cloudCurrentUser();
+  if (user) {
+    state.userEmail = user.email;
+    await syncFromCloud();
+    subscribeRealtime(user.id);
+  }
+}
+// Decides, at boot, whether to go straight into the app (session already
+// exists) or show the sign-in screen first.
+async function checkAuthAndBoot() {
+  if (!sb) { await startApp(); return; } // no cloud sync available — local-only mode
+  try {
+    const { data: { session } } = await sb.auth.getSession();
+    if (session) await startApp();
+    else dismissSplash(showAuthGate);
+  } catch {
+    await startApp();
+  }
+}
+
+document.addEventListener('DOMContentLoaded', ()=>{
+  wireAuthForm();
+  checkAuthAndBoot();
 
   // Nav buttons
   document.querySelectorAll('.nav-btn,.sb-item').forEach(btn=>{
@@ -1531,11 +1796,6 @@ document.addEventListener('DOMContentLoaded', ()=>{
     localStorage.setItem(INSTALL_DISMISS_KEY, Date.now().toString());
   });
 
-  // Onboarding (first visit only)
-  if (!localStorage.getItem(ONBOARD_KEY)) {
-    setTimeout(showOnboarding, 900);
-  }
-
   // Update header every minute
   setInterval(renderHeader, 60000);
 
@@ -1573,15 +1833,4 @@ document.addEventListener('DOMContentLoaded', ()=>{
     });
   }
 
-  // Handle URL params
-  const params = new URLSearchParams(location.search);
-  if(params.get('action')==='new') openModal('add',{});
-  if(params.get('view')) switchView(params.get('view'));
-
-  // Sync notification state with actual browser permission
-  if ('Notification' in window) {
-    if (Notification.permission !== 'granted') state.notificationsEnabled = false;
-    else if (state.notificationsEnabled) scheduleNotifications();
-  }
-  updatePendingCount();
 });

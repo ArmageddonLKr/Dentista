@@ -14,6 +14,8 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
   <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="supabase-config.js"></script>
 
   <!-- Critical CSS: inline so splash renders correctly even with old SW cache -->
   <style>
@@ -46,6 +48,29 @@
     <div class="splash-bar-wrap">
       <div class="splash-bar"></div>
     </div>
+  </div>
+</div>
+
+<!-- AUTH GATE: shown until the dentist is signed in; same account on every device
+     is what makes the agenda sync instead of staying stuck on localStorage. -->
+<div id="auth-ovl" class="auth-ovl hidden">
+  <div class="auth-card">
+    <img src="icons/icon-maskable-192.png" class="auth-logo" alt="AV Agenda">
+    <div class="auth-title">AV Agenda</div>
+    <div class="auth-sub" id="auth-sub">Entre com sua conta para acessar a mesma agenda em qualquer aparelho — celular, tablet ou computador.</div>
+    <form id="auth-form" class="auth-form" autocomplete="on">
+      <div class="form-group">
+        <label for="auth-email">E-mail</label>
+        <input type="email" id="auth-email" required autocomplete="email" placeholder="seuemail@exemplo.com">
+      </div>
+      <div class="form-group" style="margin-bottom:0">
+        <label for="auth-password">Senha</label>
+        <input type="password" id="auth-password" required autocomplete="current-password" minlength="6" placeholder="Mínimo 6 caracteres">
+      </div>
+      <div class="auth-err" id="auth-err" role="alert"></div>
+      <button type="submit" class="btn btn-primary auth-submit-row" id="auth-submit">Entrar</button>
+    </form>
+    <button class="auth-toggle" id="auth-toggle" type="button">Ainda não tem conta? Criar agora</button>
   </div>
 </div>
 

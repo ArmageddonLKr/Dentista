@@ -1010,6 +1010,27 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 .ip-btn-install:active { transform:scale(.97); }
 .ip-btn-install svg { position:relative; z-index:1; }
 
+/* ── AUTH GATE ── */
+.auth-ovl {
+  position:fixed; inset:0; z-index:6000;
+  display:flex; align-items:center; justify-content:center;
+  background:var(--bg-app); overflow-y:auto;
+  padding:var(--sp-md);
+  padding-top:calc(var(--sp-xl) + env(safe-area-inset-top,0px));
+  padding-bottom:calc(var(--sp-xl) + env(safe-area-inset-bottom,0px));
+}
+.auth-ovl.hidden { display:none; }
+.auth-card { width:100%; max-width:380px; text-align:center; margin:auto; }
+.auth-logo { width:72px; height:72px; border-radius:20px; margin:0 auto var(--sp-md); display:block; box-shadow:0 12px 32px rgba(0,0,0,.35); }
+.auth-title { font-size:22px; font-weight:800; color:var(--tx1); margin-bottom:6px; }
+.auth-sub { font-size:13px; color:var(--tx2); margin-bottom:var(--sp-lg); line-height:1.55; }
+.auth-form { text-align:left; }
+.auth-err { font-size:12px; font-weight:600; color:var(--s-cancelled); margin:10px 0 0; min-height:14px; }
+.auth-submit-row { width:100%; margin-top:var(--sp-md); }
+.auth-toggle { margin-top:var(--sp-lg); font-size:13px; color:var(--acc); font-weight:600; }
+.auth-toggle:hover { text-decoration:underline; }
+.auth-submit[disabled] { opacity:.6; pointer-events:none; }
+
 /* ── ONBOARDING ── */
 .onboard-ovl {
   position:fixed; inset:0; z-index:5000;
