@@ -24,6 +24,8 @@ const STORAGE_KEY = 'av_appointments';
 const SETTINGS_KEY = 'av_settings';
 const LAST_EXPORT_KEY = 'av_last_export';
 const CLOUD_SYNCED_KEY = 'av_cloud_synced';
+const RECORDS_KEY = 'av_patient_records';
+const BUDGETS_KEY = 'av_patient_budgets';
 
 // ── CLOUD SYNC (Supabase) ──────────────────────────────────
 // `sb` stays null if the CDN script didn't load (e.g. first-ever visit with no
@@ -145,6 +147,7 @@ let state = {
   editId: null,
   detailId: null,
   patientName: null,
+  patientTab: 'history', // 'history'|'record'|'budget' — active tab inside the patient modal
   monthSelectedDate: null,
   formPrefillDate: null,
   searchQuery: '',
@@ -262,6 +265,40 @@ function saveSettings() {
     }));
   } catch {}
   cloudUpsertSettings().catch(()=>{});
+}
+
+// ── PATIENT RECORDS (prontuário) & BUDGETS (orçamento) ──────
+// Kept in this browser's localStorage only — unlike appointments, these are
+// not synced to Supabase. The app signs into one shared account with
+// credentials embedded in the client (see supabase-config.js), which is an
+// accepted trade-off for scheduling data but not for clinical/financial
+// detail, so it stays device-local for now.
+function loadPatientRecords() {
+  try { return JSON.parse(localStorage.getItem(RECORDS_KEY)) || {}; } catch { return {}; }
+}
+function getPatientRecord(name) {
+  return loadPatientRecords()[name.toLowerCase()] || {allergies:'', medications:'', conditions:'', notes:'', updatedAt:null};
+}
+function savePatientRecord(name, fields) {
+  const all = loadPatientRecords();
+  all[name.toLowerCase()] = {...fields, updatedAt:isoNow()};
+  try { localStorage.setItem(RECORDS_KEY, JSON.stringify(all)); }
+  catch { showToast('Não foi possível salvar (armazenamento cheio ou bloqueado).', 4000); }
+}
+function loadPatientBudgets() {
+  try { return JSON.parse(localStorage.getItem(BUDGETS_KEY)) || {}; } catch { return {}; }
+}
+function getPatientBudget(name) {
+  return loadPatientBudgets()[name.toLowerCase()] || {items:[], updatedAt:null};
+}
+function savePatientBudget(name, budget) {
+  const all = loadPatientBudgets();
+  all[name.toLowerCase()] = {...budget, updatedAt:isoNow()};
+  try { localStorage.setItem(BUDGETS_KEY, JSON.stringify(all)); }
+  catch { showToast('Não foi possível salvar (armazenamento cheio ou bloqueado).', 4000); }
+}
+function fmtCurrency(v) {
+  return (parseFloat(v)||0).toLocaleString('pt-BR', {style:'currency', currency:'BRL'});
 }
 
 // ── APPOINTMENT CRUD ───────────────────────────────────────
@@ -1068,7 +1105,7 @@ function openModal(type, data={}) {
   if (type==='add') renderAddModal(data);
   else if (type==='edit') renderEditModal(data.id);
   else if (type==='detail') renderDetailModal(data.id);
-  else if (type==='patient') renderPatientModal(data.name);
+  else if (type==='patient') { state.patientTab = data.tab || 'history'; renderPatientModal(data.name); }
 
   // Show on the next frame (after the sheet content is in the DOM) so the
   // slide-up / fade-in transition actually plays.
@@ -1329,14 +1366,11 @@ function renderDetailModal(id) {
 function renderPatientModal(name) {
   const history = patientHistory(name);
   const phone = history[0]?.patientPhone||'';
-  const total = history.length;
-  const done = history.filter(a=>a.status==='completed').length;
-  const miss = history.filter(a=>a.status==='noshow').length;
   const sheet = document.getElementById('modal-sheet');
   sheet.innerHTML = `
     <div class="modal-handle"></div>
     <div class="modal-hdr">
-      <span class="modal-title">Histórico</span>
+      <span class="modal-title">Paciente</span>
       <button class="modal-close" id="modal-close-btn">${iconSVG('x')}</button>
     </div>
     <div class="detail-pat-hdr">
@@ -1346,6 +1380,32 @@ function renderPatientModal(name) {
         <div class="detail-proc">${esc(phone||'Sem telefone')}</div>
       </div>
     </div>
+    <div class="pat-tabs">
+      <button class="pat-tab${state.patientTab==='history'?' active':''}" data-tab="history">Histórico</button>
+      <button class="pat-tab${state.patientTab==='record'?' active':''}" data-tab="record">Prontuário</button>
+      <button class="pat-tab${state.patientTab==='budget'?' active':''}" data-tab="budget">Orçamento</button>
+    </div>
+    <div id="pat-tab-body"></div>
+  `;
+  sheet.querySelector('#modal-close-btn').addEventListener('click',closeModal);
+  sheet.querySelectorAll('.pat-tab').forEach(t=>{
+    t.addEventListener('click',()=>{
+      if (state.patientTab===t.dataset.tab) return;
+      state.patientTab = t.dataset.tab;
+      renderPatientModal(name);
+    });
+  });
+  const body = sheet.querySelector('#pat-tab-body');
+  if (state.patientTab==='record') renderPatientRecordTab(body, name);
+  else if (state.patientTab==='budget') renderPatientBudgetTab(body, name);
+  else renderPatientHistoryTab(body, name, history, phone);
+}
+
+function renderPatientHistoryTab(body, name, history, phone) {
+  const total = history.length;
+  const done = history.filter(a=>a.status==='completed').length;
+  const miss = history.filter(a=>a.status==='noshow').length;
+  body.innerHTML = `
     <div class="pat-history-stats">
       <div class="detail-cell"><div class="detail-cell-lbl">Atendimentos</div><div class="detail-cell-val">${total}</div></div>
       <div class="detail-cell"><div class="detail-cell-lbl">Concluídos</div><div class="detail-cell-val" style="color:var(--s-confirmed)">${done}</div></div>
@@ -1355,7 +1415,7 @@ function renderPatientModal(name) {
       <div class="sec-title" style="margin-bottom:var(--sp-sm)">Histórico de atendimentos</div>
       ${history.length===0
         ? `<div style="text-align:center;color:var(--tx3);font-size:13px;padding:var(--sp-md)">Sem histórico</div>`
-        : history.map((a,i)=>`
+        : history.map((a)=>`
           <div class="pat-item" style="margin-bottom:var(--sp-sm);cursor:pointer" data-id="${a.id}">
             <div style="flex:1">
               <div style="font-size:14px;font-weight:700;color:var(--tx1)">${esc(a.procedure)}</div>
@@ -1370,12 +1430,143 @@ function renderPatientModal(name) {
       <button class="btn btn-primary" id="ph-new">+ Agendar</button>
     </div>
   `;
-  sheet.querySelector('#modal-close-btn').addEventListener('click',closeModal);
-  sheet.querySelector('#ph-call')?.addEventListener('click',()=>window.open(`tel:${phone}`));
-  sheet.querySelector('#ph-new').addEventListener('click',()=>openModal('add',{patientName:name,patientPhone:phone}));
-  sheet.querySelectorAll('[data-id]').forEach(item=>{
+  body.querySelector('#ph-call')?.addEventListener('click',()=>window.open(`tel:${phone}`));
+  body.querySelector('#ph-new').addEventListener('click',()=>openModal('add',{patientName:name,patientPhone:phone}));
+  body.querySelectorAll('[data-id]').forEach(item=>{
     item.addEventListener('click',()=>openModal('detail',{id:item.dataset.id}));
   });
+}
+
+// ── PATIENT RECORD TAB (Prontuário) ─────────────────────────
+function renderPatientRecordTab(body, name) {
+  const rec = getPatientRecord(name);
+  body.innerHTML = `
+    <div class="modal-body">
+      <div class="record-updated">${rec.updatedAt ? `Última atualização: ${fmtDate(rec.updatedAt.slice(0,10))} · salvo apenas neste aparelho` : 'Nenhum prontuário salvo ainda · salvo apenas neste aparelho'}</div>
+      <div class="form-group">
+        <label>Alergias</label>
+        <textarea id="rec-allergies" rows="2" placeholder="Ex: Penicilina, Látex...">${esc(rec.allergies)}</textarea>
+      </div>
+      <div class="form-group">
+        <label>Medicações em uso</label>
+        <textarea id="rec-medications" rows="2" placeholder="Ex: Losartana 50mg...">${esc(rec.medications)}</textarea>
+      </div>
+      <div class="form-group">
+        <label>Condições de saúde</label>
+        <textarea id="rec-conditions" rows="2" placeholder="Ex: Diabetes, Hipertensão...">${esc(rec.conditions)}</textarea>
+      </div>
+      <div class="form-group" style="margin-bottom:0">
+        <label>Anotações clínicas</label>
+        <textarea id="rec-notes" rows="6" placeholder="Anamnese, evolução do tratamento, observações gerais...">${esc(rec.notes)}</textarea>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-primary" id="rec-save">Salvar prontuário</button>
+    </div>
+  `;
+  body.querySelector('#rec-save').addEventListener('click',()=>{
+    savePatientRecord(name, {
+      allergies: body.querySelector('#rec-allergies').value.trim(),
+      medications: body.querySelector('#rec-medications').value.trim(),
+      conditions: body.querySelector('#rec-conditions').value.trim(),
+      notes: body.querySelector('#rec-notes').value.trim(),
+    });
+    showToast('Prontuário salvo neste aparelho.');
+    renderPatientRecordTab(body, name);
+  });
+}
+
+// ── PATIENT BUDGET TAB (Orçamento) ──────────────────────────
+function renderPatientBudgetTab(body, name) {
+  const budget = getPatientBudget(name);
+  const items = budget.items || [];
+
+  function persist() {
+    savePatientBudget(name, {items});
+    budget.updatedAt = isoNow();
+    const el = body.querySelector('.record-updated');
+    if (el) el.textContent = `Última atualização: ${fmtDate(budget.updatedAt.slice(0,10))} · salvo apenas neste aparelho`;
+  }
+
+  function updateTotals() {
+    const totalAll = items.reduce((s,i)=>s+(parseFloat(i.value)||0),0);
+    const totalApproved = items.filter(i=>i.status==='approved').reduce((s,i)=>s+(parseFloat(i.value)||0),0);
+    const elAll = body.querySelector('#budget-total-all');
+    const elApproved = body.querySelector('#budget-total-approved');
+    if (elAll) elAll.textContent = fmtCurrency(totalAll);
+    if (elApproved) elApproved.textContent = fmtCurrency(totalApproved);
+  }
+
+  function bindEvents() {
+    body.querySelector('#budget-add').addEventListener('click',()=>{
+      items.push({id:uid(), desc:'', value:'', status:'pending'});
+      persist();
+      draw();
+      body.querySelector('.budget-item:last-child .budget-desc')?.focus();
+    });
+    body.querySelectorAll('.budget-del-btn').forEach(b=>{
+      b.addEventListener('click',()=>{
+        const idx = items.findIndex(i=>i.id===b.dataset.del);
+        if (idx>-1) items.splice(idx,1);
+        persist();
+        draw();
+      });
+    });
+    body.querySelectorAll('.budget-desc').forEach(inp=>{
+      inp.addEventListener('input',()=>{
+        const it = items.find(i=>i.id===inp.dataset.id);
+        if (it) { it.desc = inp.value; persist(); }
+      });
+    });
+    body.querySelectorAll('.budget-value').forEach(inp=>{
+      inp.addEventListener('input',()=>{
+        const it = items.find(i=>i.id===inp.dataset.id);
+        if (it) { it.value = inp.value; persist(); updateTotals(); }
+      });
+    });
+    body.querySelectorAll('.budget-status').forEach(sel=>{
+      sel.addEventListener('change',()=>{
+        const it = items.find(i=>i.id===sel.dataset.id);
+        if (it) { it.status = sel.value; persist(); updateTotals(); }
+      });
+    });
+  }
+
+  function draw() {
+    const totalAll = items.reduce((s,i)=>s+(parseFloat(i.value)||0),0);
+    const totalApproved = items.filter(i=>i.status==='approved').reduce((s,i)=>s+(parseFloat(i.value)||0),0);
+    body.innerHTML = `
+      <div class="modal-body">
+        <div class="record-updated">${budget.updatedAt ? `Última atualização: ${fmtDate(budget.updatedAt.slice(0,10))} · salvo apenas neste aparelho` : 'Nenhum orçamento salvo ainda · salvo apenas neste aparelho'}</div>
+        <div class="budget-list" id="budget-list">
+          ${items.length===0
+            ? `<div style="text-align:center;color:var(--tx3);font-size:13px;padding:var(--sp-md)">Nenhum item no orçamento</div>`
+            : items.map(it=>`
+              <div class="budget-item" data-id="${it.id}">
+                <input type="text" class="budget-desc" data-id="${it.id}" placeholder="Procedimento" value="${esc(it.desc||'')}">
+                <div class="budget-item-row2">
+                  <input type="number" class="budget-value" data-id="${it.id}" placeholder="0,00" step="0.01" min="0" value="${it.value??''}">
+                  <select class="budget-status" data-id="${it.id}">
+                    <option value="pending"${(it.status==='pending'||!it.status)?' selected':''}>Pendente</option>
+                    <option value="approved"${it.status==='approved'?' selected':''}>Aprovado</option>
+                    <option value="rejected"${it.status==='rejected'?' selected':''}>Recusado</option>
+                  </select>
+                  <button class="budget-del-btn" data-del="${it.id}" title="Remover item">${iconSVG('trash',15)}</button>
+                </div>
+              </div>`).join('')
+          }
+        </div>
+        <button class="ac-btn" id="budget-add" style="width:100%;justify-content:center;margin-top:var(--sp-sm)">+ Adicionar item</button>
+        <div class="budget-totals">
+          <div class="budget-total-row"><span>Total geral</span><strong id="budget-total-all">${fmtCurrency(totalAll)}</strong></div>
+          <div class="budget-total-row"><span>Total aprovado</span><strong id="budget-total-approved" style="color:var(--s-confirmed)">${fmtCurrency(totalApproved)}</strong></div>
+        </div>
+      </div>
+    `;
+    bindEvents();
+  }
+
+  draw();
 }
 
 // ── EXPORT / IMPORT ────────────────────────────────────────

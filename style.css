@@ -785,6 +785,36 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 /* Patient history modal */
 .pat-history-stats { display:grid; grid-template-columns:repeat(3,1fr); gap:var(--sp-sm); padding:var(--sp-md); }
 
+/* Patient modal tabs (Histórico / Prontuário / Orçamento) */
+.pat-tabs { display:flex; gap:var(--sp-xs); padding:var(--sp-sm) var(--sp-md) 0; border-bottom:1px solid var(--bdr); }
+.pat-tab {
+  flex:1; padding:10px 6px; font-size:13px; font-weight:700; color:var(--tx3);
+  border-bottom:2px solid transparent; text-align:center; transition:all var(--tx);
+}
+.pat-tab:hover { color:var(--tx2); }
+.pat-tab.active { color:var(--acc); border-bottom-color:var(--acc); }
+
+.record-updated { font-size:11px; color:var(--tx3); margin-bottom:var(--sp-md); }
+
+/* Orçamento (budget) */
+.budget-list { display:flex; flex-direction:column; gap:var(--sp-sm); }
+.budget-item {
+  background:var(--bg-card); border:1px solid var(--bdr); border-radius:var(--r-md);
+  padding:10px 12px; display:flex; flex-direction:column; gap:8px;
+}
+.budget-item-row2 { display:flex; gap:8px; align-items:center; }
+.budget-value { flex:1; min-width:0; }
+.budget-status { flex:1.2; min-width:0; }
+.budget-del-btn {
+  width:34px; height:34px; flex-shrink:0; border-radius:var(--r-f);
+  display:flex; align-items:center; justify-content:center;
+  background:rgba(231,76,60,.1); color:var(--s-cancelled); border:1px solid rgba(231,76,60,.3);
+}
+.budget-del-btn:hover { background:rgba(231,76,60,.18); }
+.budget-totals { margin-top:var(--sp-md); border-top:1px solid var(--bdr); padding-top:var(--sp-sm); display:flex; flex-direction:column; gap:4px; }
+.budget-total-row { display:flex; justify-content:space-between; align-items:center; font-size:14px; color:var(--tx2); }
+.budget-total-row strong { color:var(--tx1); font-size:15px; }
+
 /* Summary banner (in-app) */
 .summary-banner {
   background:var(--bg-card); border:1px solid var(--bdr);
