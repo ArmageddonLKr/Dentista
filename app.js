@@ -151,6 +151,9 @@ let state = {
   monthSelectedDate: null,
   formPrefillDate: null,
   searchQuery: '',
+  historyQuery: '',
+  recordsQuery: '',
+  budgetsQuery: '',
   pendingCount: 0,
   notifTimers: [],
   userEmail: null,
@@ -519,11 +522,16 @@ function showToast(msg, duration=2500) {
 }
 
 // ── RENDER SYSTEM ──────────────────────────────────────────
+// The mobile bottom nav has no room for Histórico/Prontuário/Orçamento as
+// direct tabs, so they live behind a "Mais" entry there; the desktop sidebar
+// has room and lists them directly. Either way they're views like any other.
+const MORE_VIEWS = ['history','records','budgets'];
 function switchView(v) {
   state.view = v;
   // nav
   document.querySelectorAll('.nav-btn,.sb-item').forEach(b=>{
-    b.classList.toggle('active', b.dataset.view===v);
+    const dv = b.dataset.view;
+    b.classList.toggle('active', dv===v || (dv==='more' && MORE_VIEWS.includes(v)));
   });
   renderView();
 }
@@ -531,7 +539,10 @@ function renderView() {
   const main = document.getElementById('main-content');
   main.innerHTML = `<div class="view-wrap fade-in" id="view-wrap"></div>`;
   const wrap = document.getElementById('view-wrap');
-  const renders = {today:renderToday, week:renderWeek, month:renderMonth, patients:renderPatients, settings:renderSettings};
+  const renders = {
+    today:renderToday, week:renderWeek, month:renderMonth, patients:renderPatients, settings:renderSettings,
+    more:renderMore, history:renderHistory, records:renderRecordsList, budgets:renderBudgetsList,
+  };
   (renders[state.view]||renderToday)(wrap);
   updatePendingCount();
 }
@@ -917,6 +928,166 @@ function renderPatients(wrap) {
   });
   wrap.querySelectorAll('.pat-item').forEach(item=>{
     item.addEventListener('click',()=>openModal('patient',{name:item.dataset.patient}));
+  });
+}
+
+// ── MAIS (mobile-only menu for Histórico/Prontuário/Orçamento) ──
+function renderMore(wrap) {
+  wrap.innerHTML = `
+    <div class="today-title" style="font-size:20px;margin-bottom:var(--sp-lg)">Mais</div>
+    <div class="more-list">
+      <button class="more-item" data-view="history">
+        <div class="set-icon">${iconSVG('clock')}</div>
+        <div class="more-item-txt">
+          <div class="set-lbl">Histórico</div>
+          <div class="set-sub">Todos os atendimentos, de todos os pacientes</div>
+        </div>
+        ${iconSVG('chevron-right',18)}
+      </button>
+      <button class="more-item" data-view="records">
+        <div class="set-icon">${iconSVG('file-text')}</div>
+        <div class="more-item-txt">
+          <div class="set-lbl">Prontuário</div>
+          <div class="set-sub">Alergias, medicações e anotações clínicas</div>
+        </div>
+        ${iconSVG('chevron-right',18)}
+      </button>
+      <button class="more-item" data-view="budgets">
+        <div class="set-icon">${iconSVG('dollar-sign')}</div>
+        <div class="more-item-txt">
+          <div class="set-lbl">Orçamento</div>
+          <div class="set-sub">Planilha de valores por paciente</div>
+        </div>
+        ${iconSVG('chevron-right',18)}
+      </button>
+    </div>
+  `;
+  wrap.querySelectorAll('.more-item').forEach(b=>{
+    b.addEventListener('click',()=>switchView(b.dataset.view));
+  });
+}
+
+// ── HISTÓRICO VIEW (todos os atendimentos, todos os pacientes) ──
+function renderHistory(wrap) {
+  const q = (state.historyQuery||'').toLowerCase();
+  const sorted = [...state.appointments].sort((a,b)=>(b.date+(b.startTime||'')).localeCompare(a.date+(a.startTime||'')));
+  const filtered = q ? sorted.filter(a=>(a.patientName||'').toLowerCase().includes(q)||(a.procedure||'').toLowerCase().includes(q)) : sorted;
+  wrap.innerHTML = `
+    <div class="sec-hdr" style="margin-bottom:var(--sp-md)">
+      <span class="today-title" style="font-size:20px">Histórico</span>
+      <span style="font-size:13px;color:var(--tx2)">${filtered.length} atendimento${filtered.length!==1?'s':''}</span>
+    </div>
+    <div class="pat-search">
+      ${iconSVG('search')}
+      <input type="text" id="hist-search-inp" placeholder="Buscar por paciente ou procedimento..." value="${esc(state.historyQuery||'')}">
+    </div>
+    ${filtered.length===0
+      ? `<div class="empty">${iconSVG('clock',50)}<div class="empty-title">${q?'Nenhum resultado':'Sem histórico'}</div><div class="empty-sub">${q?'Tente outra busca.':'Os atendimentos aparecem aqui conforme você agenda.'}</div></div>`
+      : `<div class="hist-list">${filtered.map((a,i)=>buildApptCard(a,i)).join('')}</div>`
+    }
+  `;
+  wrap.querySelector('#hist-search-inp')?.addEventListener('input',e=>{
+    state.historyQuery=e.target.value;
+    renderHistory(wrap);
+  });
+  bindApptCards(wrap);
+}
+
+// ── PRONTUÁRIO VIEW (lista de pacientes → ficha clínica) ────
+function renderRecordsList(wrap) {
+  const q = (state.recordsQuery||'').toLowerCase();
+  const records = loadPatientRecords();
+  let patients = uniquePatients();
+  if (q) patients = patients.filter(p=>p.name.toLowerCase().includes(q));
+
+  wrap.innerHTML = `
+    <div class="sec-hdr" style="margin-bottom:var(--sp-md)">
+      <span class="today-title" style="font-size:20px">Prontuário</span>
+      <span style="font-size:13px;color:var(--tx2)">${patients.length} paciente${patients.length!==1?'s':''}</span>
+    </div>
+    <div class="pat-search">
+      ${iconSVG('search')}
+      <input type="text" id="rec-search-inp" placeholder="Buscar paciente..." value="${esc(state.recordsQuery||'')}">
+    </div>
+    <div class="pat-list">
+      ${patients.length===0
+        ? `<div class="empty">${iconSVG('users',50)}<div class="empty-title">${q?'Nenhum resultado':'Sem pacientes'}</div><div class="empty-sub">${q?'Tente outro nome.':'Adicione agendamentos para ver os pacientes aqui.'}</div></div>`
+        : patients.map(p=>{
+            const rec = records[p.name.toLowerCase()];
+            return `
+            <div class="pat-item" data-patient="${esc(p.name)}">
+              <div class="pat-avatar" style="background:${avatarColor(p.name)}">${esc(getInitials(p.name))}</div>
+              <div class="pat-info">
+                <div class="pat-name">${esc(p.name)}</div>
+                <div class="pat-meta">${rec?.updatedAt ? `Atualizado em ${fmtDateShort(rec.updatedAt.slice(0,10))}` : 'Sem prontuário ainda'}</div>
+              </div>
+            </div>`;
+          }).join('')
+      }
+    </div>
+  `;
+  wrap.querySelector('#rec-search-inp')?.addEventListener('input',e=>{
+    state.recordsQuery=e.target.value;
+    renderRecordsList(wrap);
+  });
+  wrap.querySelectorAll('.pat-item').forEach(item=>{
+    item.addEventListener('click',()=>openModal('patient',{name:item.dataset.patient, tab:'record'}));
+  });
+}
+
+// ── ORÇAMENTO VIEW (lista de pacientes → planilha de valores) ──
+function renderBudgetsList(wrap) {
+  const q = (state.budgetsQuery||'').toLowerCase();
+  const budgets = loadPatientBudgets();
+  let patients = uniquePatients();
+  if (q) patients = patients.filter(p=>p.name.toLowerCase().includes(q));
+
+  let sumAll = 0, sumApproved = 0;
+  Object.values(budgets).forEach(b=>{
+    (b.items||[]).forEach(it=>{
+      const v = parseFloat(it.value)||0;
+      sumAll += v;
+      if (it.status==='approved') sumApproved += v;
+    });
+  });
+
+  wrap.innerHTML = `
+    <div class="sec-hdr" style="margin-bottom:var(--sp-md)">
+      <span class="today-title" style="font-size:20px">Orçamento</span>
+      <span style="font-size:13px;color:var(--tx2)">${patients.length} paciente${patients.length!==1?'s':''}</span>
+    </div>
+    <div class="pat-history-stats" style="grid-template-columns:1fr 1fr;padding:0 0 var(--sp-md)">
+      <div class="detail-cell"><div class="detail-cell-lbl">Total geral</div><div class="detail-cell-val">${fmtCurrency(sumAll)}</div></div>
+      <div class="detail-cell"><div class="detail-cell-lbl">Total aprovado</div><div class="detail-cell-val" style="color:var(--s-confirmed)">${fmtCurrency(sumApproved)}</div></div>
+    </div>
+    <div class="pat-search">
+      ${iconSVG('search')}
+      <input type="text" id="bud-search-inp" placeholder="Buscar paciente..." value="${esc(state.budgetsQuery||'')}">
+    </div>
+    <div class="pat-list">
+      ${patients.length===0
+        ? `<div class="empty">${iconSVG('users',50)}<div class="empty-title">${q?'Nenhum resultado':'Sem pacientes'}</div><div class="empty-sub">${q?'Tente outro nome.':'Adicione agendamentos para ver os pacientes aqui.'}</div></div>`
+        : patients.map(p=>{
+            const b = budgets[p.name.toLowerCase()];
+            const total = (b?.items||[]).reduce((s,i)=>s+(parseFloat(i.value)||0),0);
+            return `
+            <div class="pat-item" data-patient="${esc(p.name)}">
+              <div class="pat-avatar" style="background:${avatarColor(p.name)}">${esc(getInitials(p.name))}</div>
+              <div class="pat-info">
+                <div class="pat-name">${esc(p.name)}</div>
+                <div class="pat-meta">${b?.items?.length ? `${b.items.length} item${b.items.length!==1?'s':''} · ${fmtCurrency(total)}` : 'Sem orçamento ainda'}</div>
+              </div>
+            </div>`;
+          }).join('')
+      }
+    </div>
+  `;
+  wrap.querySelector('#bud-search-inp')?.addEventListener('input',e=>{
+    state.budgetsQuery=e.target.value;
+    renderBudgetsList(wrap);
+  });
+  wrap.querySelectorAll('.pat-item').forEach(item=>{
+    item.addEventListener('click',()=>openModal('patient',{name:item.dataset.patient, tab:'budget'}));
   });
 }
 
@@ -1658,6 +1829,8 @@ function iconSVG(name, size=20) {
     'chevron-right': `<svg ${s}><polyline points="9 18 15 12 9 6"/></svg>`,
     'home': `<svg ${s}><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>`,
     'grid': `<svg ${s}><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>`,
+    'file-text': `<svg ${s}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>`,
+    'dollar-sign': `<svg ${s}><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>`,
   };
   return icons[name]||icons['calendar'];
 }

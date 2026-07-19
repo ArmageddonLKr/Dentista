@@ -599,6 +599,21 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 .pat-act-btn:hover { background:var(--bg-hov); color:var(--tx1); }
 .pat-act-btn svg { width:15px; height:15px; }
 
+/* ── HISTÓRICO (global) ── */
+.hist-list { display:flex; flex-direction:column; gap:var(--sp-sm); }
+
+/* ── MAIS (mobile menu: Histórico/Prontuário/Orçamento) ── */
+.more-list { display:flex; flex-direction:column; gap:var(--sp-sm); }
+.more-item {
+  display:flex; align-items:center; gap:var(--sp-md); width:100%;
+  background:var(--bg-card); border:1px solid var(--bdr);
+  border-radius:var(--r-md); padding:14px var(--sp-md);
+  text-align:left; transition:all var(--tx);
+}
+.more-item:hover { background:var(--bg-hov); }
+.more-item-txt { flex:1; min-width:0; }
+.more-item > svg:last-child { color:var(--tx3); flex-shrink:0; }
+
 /* ── SETTINGS ── */
 .set-section { margin-bottom:var(--sp-lg); }
 .set-section-title { font-size:11px; font-weight:700; color:var(--tx3); text-transform:uppercase; letter-spacing:1.2px; margin-bottom:var(--sp-sm); }
