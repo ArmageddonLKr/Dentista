@@ -542,7 +542,7 @@ function showToast(msg, duration=2500) {
 // The mobile bottom nav has no room for Histórico/Prontuário/Orçamento as
 // direct tabs, so they live behind a "Mais" entry there; the desktop sidebar
 // has room and lists them directly. Either way they're views like any other.
-const MORE_VIEWS = ['history','records','budgets'];
+const MORE_VIEWS = ['history','records','budgets','prices'];
 function switchView(v) {
   state.view = v;
   // nav
@@ -559,6 +559,7 @@ function renderView() {
   const renders = {
     today:renderToday, week:renderWeek, month:renderMonth, patients:renderPatients, settings:renderSettings,
     more:renderMore, history:renderHistory, records:renderRecordsList, budgets:renderBudgetsList,
+    prices:renderPriceTableView,
   };
   (renders[state.view]||renderToday)(wrap);
   updatePendingCount();
@@ -977,6 +978,14 @@ function renderMore(wrap) {
         </div>
         ${iconSVG('chevron-right',18)}
       </button>
+      <button class="more-item" data-view="prices">
+        <div class="set-icon">${iconSVG('tag')}</div>
+        <div class="more-item-txt">
+          <div class="set-lbl">Tabela de Preços</div>
+          <div class="set-sub">Valor padrão de cada procedimento</div>
+        </div>
+        ${iconSVG('chevron-right',18)}
+      </button>
     </div>
   `;
   wrap.querySelectorAll('.more-item').forEach(b=>{
@@ -1108,6 +1117,27 @@ function renderBudgetsList(wrap) {
   });
 }
 
+// ── TABELA DE PREÇOS VIEW ────────────────────────────────────
+function renderPriceTableView(wrap) {
+  const list = loadPriceTable();
+
+  wrap.innerHTML = `
+    <div class="sec-hdr" style="margin-bottom:var(--sp-md)">
+      <span class="today-title" style="font-size:20px">Tabela de Preços</span>
+      <span style="font-size:13px;color:var(--tx2)" id="price-table-count">${list.length} procedimento${list.length!==1?'s':''}</span>
+    </div>
+    <div class="data-local-notice">
+      ${iconSVG('info')}
+      <span>Cadastre o valor de cada procedimento aqui. Depois, ao digitar o mesmo nome no orçamento de um paciente, o valor entra sozinho · salvo apenas neste aparelho.</span>
+    </div>
+    <div class="set-card price-table-card" id="price-table-wrap"></div>
+  `;
+  renderSettingsPriceTable(wrap.querySelector('#price-table-wrap'), count=>{
+    const el = wrap.querySelector('#price-table-count');
+    if (el) el.textContent = `${count} procedimento${count!==1?'s':''}`;
+  });
+}
+
 // ── SETTINGS VIEW ──────────────────────────────────────────
 function renderSettings(wrap) {
   if (!wrap) wrap = document.getElementById('view-wrap');
@@ -1182,15 +1212,6 @@ function renderSettings(wrap) {
           </div>
         </div>
       </div>
-    </div>
-
-    <div class="set-section">
-      <div class="set-section-title">Tabela de Preços</div>
-      <div class="data-local-notice">
-        ${iconSVG('info')}
-        <span>Cadastre o valor de cada procedimento aqui. Depois, ao digitar o mesmo nome no orçamento de um paciente, o valor entra sozinho · salvo apenas neste aparelho.</span>
-      </div>
-      <div class="set-card price-table-card" id="price-table-wrap"></div>
     </div>
 
     <div class="set-section">
@@ -1277,7 +1298,6 @@ function renderSettings(wrap) {
   wrap.querySelector('#summary-time').addEventListener('change',e=>{state.summaryTime=parseInt(e.target.value);saveSettings();});
   wrap.querySelector('#work-start').addEventListener('change',e=>{state.workStart=parseInt(e.target.value);saveSettings();});
   wrap.querySelector('#work-end').addEventListener('change',e=>{state.workEnd=parseInt(e.target.value);saveSettings();});
-  renderSettingsPriceTable(wrap.querySelector('#price-table-wrap'));
   wrap.querySelector('#export-btn').addEventListener('click',exportData);
   wrap.querySelector('#import-btn').addEventListener('click',()=>wrap.querySelector('#import-file').click());
   wrap.querySelector('#import-file').addEventListener('change',importData);
@@ -1287,11 +1307,12 @@ function renderSettings(wrap) {
     }
   });
 }
-function renderSettingsPriceTable(container) {
+function renderSettingsPriceTable(container, onCountChange) {
   if (!container) return;
   const list = loadPriceTable();
+  onCountChange?.(list.length);
 
-  function persist() { savePriceTable(list); }
+  function persist() { savePriceTable(list); onCountChange?.(list.length); }
 
   function draw() {
     container.innerHTML = `
@@ -1935,6 +1956,7 @@ function iconSVG(name, size=20) {
     'grid': `<svg ${s}><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>`,
     'file-text': `<svg ${s}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>`,
     'dollar-sign': `<svg ${s}><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>`,
+    'tag': `<svg ${s}><path d="M20.59 13.41L13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>`,
   };
   return icons[name]||icons['calendar'];
 }
