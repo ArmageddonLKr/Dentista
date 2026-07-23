@@ -830,6 +830,13 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 .budget-total-row { display:flex; justify-content:space-between; align-items:center; font-size:14px; color:var(--tx2); }
 .budget-total-row strong { color:var(--tx1); font-size:15px; }
 
+/* Tabela de preços (Configurações) */
+.price-table-card { padding:12px; }
+.price-table-list { display:flex; flex-direction:column; gap:var(--sp-sm); }
+.price-table-item { display:flex; gap:8px; align-items:center; }
+.price-table-item .pt-name { flex:1; min-width:0; }
+.price-table-item .pt-price { width:100px; flex-shrink:0; }
+
 /* Summary banner (in-app) */
 .summary-banner {
   background:var(--bg-card); border:1px solid var(--bdr);
