@@ -26,6 +26,7 @@ const LAST_EXPORT_KEY = 'av_last_export';
 const CLOUD_SYNCED_KEY = 'av_cloud_synced';
 const RECORDS_KEY = 'av_patient_records';
 const BUDGETS_KEY = 'av_patient_budgets';
+const PRICE_TABLE_KEY = 'av_price_table';
 
 // ── CLOUD SYNC (Supabase) ──────────────────────────────────
 // `sb` stays null if the CDN script didn't load (e.g. first-ever visit with no
@@ -296,6 +297,22 @@ function savePatientBudget(name, budget) {
   all[name.toLowerCase()] = {...budget, updatedAt:isoNow()};
   try { localStorage.setItem(BUDGETS_KEY, JSON.stringify(all)); }
   catch { showToast('Não foi possível salvar (armazenamento cheio ou bloqueado).', 4000); }
+}
+
+// ── PRICE TABLE (tabela de preços) ──────────────────────────
+// Lets the dentist pre-register the price of each procedure once; typing a
+// matching name into a patient's budget then fills the value in automatically.
+function loadPriceTable() {
+  try { return JSON.parse(localStorage.getItem(PRICE_TABLE_KEY)) || []; } catch { return []; }
+}
+function savePriceTable(list) {
+  try { localStorage.setItem(PRICE_TABLE_KEY, JSON.stringify(list)); }
+  catch { showToast('Não foi possível salvar (armazenamento cheio ou bloqueado).', 4000); }
+}
+function findPriceTableEntry(name) {
+  const q = (name||'').trim().toLowerCase();
+  if (!q) return null;
+  return loadPriceTable().find(p=>p.name.trim().toLowerCase()===q) || null;
 }
 function fmtCurrency(v) {
   return (parseFloat(v)||0).toLocaleString('pt-BR', {style:'currency', currency:'BRL'});
@@ -997,6 +1014,15 @@ function renderSettings(wrap) {
     </div>
 
     <div class="set-section">
+      <div class="set-section-title">Tabela de Preços</div>
+      <div class="data-local-notice">
+        ${iconSVG('info')}
+        <span>Cadastre o valor de cada procedimento aqui. Depois, ao digitar o mesmo nome no orçamento de um paciente, o valor entra sozinho · salvo apenas neste aparelho.</span>
+      </div>
+      <div class="set-card price-table-card" id="price-table-wrap"></div>
+    </div>
+
+    <div class="set-section">
       <div class="set-section-title">Dados</div>
       <div class="data-local-notice">
         ${iconSVG('info')}
@@ -1080,6 +1106,7 @@ function renderSettings(wrap) {
   wrap.querySelector('#summary-time').addEventListener('change',e=>{state.summaryTime=parseInt(e.target.value);saveSettings();});
   wrap.querySelector('#work-start').addEventListener('change',e=>{state.workStart=parseInt(e.target.value);saveSettings();});
   wrap.querySelector('#work-end').addEventListener('change',e=>{state.workEnd=parseInt(e.target.value);saveSettings();});
+  renderSettingsPriceTable(wrap.querySelector('#price-table-wrap'));
   wrap.querySelector('#export-btn').addEventListener('click',exportData);
   wrap.querySelector('#import-btn').addEventListener('click',()=>wrap.querySelector('#import-file').click());
   wrap.querySelector('#import-file').addEventListener('change',importData);
@@ -1088,6 +1115,61 @@ function renderSettings(wrap) {
       state.appointments=[];saveAppointments();renderView();showToast('Dados apagados.');
     }
   });
+}
+function renderSettingsPriceTable(container) {
+  if (!container) return;
+  const list = loadPriceTable();
+
+  function persist() { savePriceTable(list); }
+
+  function draw() {
+    container.innerHTML = `
+      <div class="price-table-list">
+        ${list.length===0
+          ? `<div style="text-align:center;color:var(--tx3);font-size:13px;padding:var(--sp-md)">Nenhum procedimento cadastrado</div>`
+          : list.map(p=>`
+            <div class="price-table-item" data-id="${p.id}">
+              <input type="text" class="pt-name" data-id="${p.id}" placeholder="Procedimento" value="${esc(p.name||'')}">
+              <input type="number" class="pt-price" data-id="${p.id}" placeholder="0,00" step="0.01" min="0" value="${p.price??''}">
+              <button class="budget-del-btn" data-del="${p.id}" title="Remover procedimento">${iconSVG('trash',15)}</button>
+            </div>`).join('')
+        }
+      </div>
+      <button class="ac-btn" id="price-table-add" style="width:100%;justify-content:center;margin-top:var(--sp-sm)">+ Adicionar procedimento</button>
+    `;
+    bind();
+  }
+
+  function bind() {
+    container.querySelector('#price-table-add').addEventListener('click',()=>{
+      list.push({id:uid(), name:'', price:''});
+      persist();
+      draw();
+      container.querySelector('.price-table-item:last-child .pt-name')?.focus();
+    });
+    container.querySelectorAll('.pt-name').forEach(inp=>{
+      inp.addEventListener('input',()=>{
+        const it = list.find(p=>p.id===inp.dataset.id);
+        if (it) { it.name = inp.value; persist(); }
+      });
+    });
+    container.querySelectorAll('.pt-price').forEach(inp=>{
+      inp.addEventListener('input',()=>{
+        const it = list.find(p=>p.id===inp.dataset.id);
+        if (it) { it.price = inp.value; persist(); }
+      });
+    });
+    container.querySelectorAll('[data-del]').forEach(b=>{
+      b.addEventListener('click',()=>{
+        const idx = list.findIndex(p=>p.id===b.dataset.del);
+        if (idx>-1) list.splice(idx,1);
+        persist();
+        draw();
+      });
+    });
+  }
+
+  draw();
 }
 function renderSettingsThemePicker() {
   document.querySelectorAll('.theme-opt').forEach(o=>{
@@ -1515,13 +1597,31 @@ function renderPatientBudgetTab(body, name) {
     body.querySelectorAll('.budget-desc').forEach(inp=>{
       inp.addEventListener('input',()=>{
         const it = items.find(i=>i.id===inp.dataset.id);
-        if (it) { it.desc = inp.value; persist(); }
+        if (!it) return;
+        it.desc = inp.value;
+        // Auto-fill the price from the price table, but only while the value
+        // is empty or still holds a previous auto-fill — a price the dentist
+        // typed by hand is never overwritten.
+        const match = findPriceTableEntry(inp.value);
+        const valInp = body.querySelector(`.budget-value[data-id="${it.id}"]`);
+        if (match && (!it.value || it.autoFilled)) {
+          it.value = match.price;
+          it.autoFilled = true;
+          if (valInp) valInp.value = match.price;
+          updateTotals();
+        } else if (!match && it.autoFilled) {
+          it.value = '';
+          it.autoFilled = false;
+          if (valInp) valInp.value = '';
+          updateTotals();
+        }
+        persist();
       });
     });
     body.querySelectorAll('.budget-value').forEach(inp=>{
       inp.addEventListener('input',()=>{
         const it = items.find(i=>i.id===inp.dataset.id);
-        if (it) { it.value = inp.value; persist(); updateTotals(); }
+        if (it) { it.value = inp.value; it.autoFilled = false; persist(); updateTotals(); }
       });
     });
     body.querySelectorAll('.budget-status').forEach(sel=>{
@@ -1535,15 +1635,19 @@ function renderPatientBudgetTab(body, name) {
   function draw() {
     const totalAll = items.reduce((s,i)=>s+(parseFloat(i.value)||0),0);
     const totalApproved = items.filter(i=>i.status==='approved').reduce((s,i)=>s+(parseFloat(i.value)||0),0);
+    const priceTable = loadPriceTable().filter(p=>p.name);
     body.innerHTML = `
       <div class="modal-body">
         <div class="record-updated">${budget.updatedAt ? `Última atualização: ${fmtDate(budget.updatedAt.slice(0,10))} · salvo apenas neste aparelho` : 'Nenhum orçamento salvo ainda · salvo apenas neste aparelho'}</div>
+        <datalist id="price-table-dl">
+          ${priceTable.map(p=>`<option value="${esc(p.name)}">`).join('')}
+        </datalist>
         <div class="budget-list" id="budget-list">
           ${items.length===0
             ? `<div style="text-align:center;color:var(--tx3);font-size:13px;padding:var(--sp-md)">Nenhum item no orçamento</div>`
             : items.map(it=>`
               <div class="budget-item" data-id="${it.id}">
-                <input type="text" class="budget-desc" data-id="${it.id}" placeholder="Procedimento" value="${esc(it.desc||'')}">
+                <input type="text" class="budget-desc" data-id="${it.id}" list="price-table-dl" placeholder="Procedimento" value="${esc(it.desc||'')}">
                 <div class="budget-item-row2">
                   <input type="number" class="budget-value" data-id="${it.id}" placeholder="0,00" step="0.01" min="0" value="${it.value??''}">
                   <select class="budget-status" data-id="${it.id}">
