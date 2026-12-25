@@ -1,0 +1,37 @@
+/* Acabamento: um botão óbvio por vez, títulos fortes e respiro constante */
+.pat-tabs[hidden], .pat-tab[hidden] { display:none; }
+.pat-groups { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; margin:0 var(--sp-md); padding:4px; border-radius:14px; background:var(--bg-inp); border:1px solid var(--bdr); }
+.pat-groups button { min-height:40px; border-radius:10px; font-size:12px; font-weight:700; color:var(--tx2); }
+.pat-groups button[aria-selected="true"] { background:var(--acc); color:var(--on-acc); box-shadow:0 4px 12px var(--shd); }
+.pat-tabs { justify-content:center; }
+
+/* A ação principal do cartão vem primeiro, cheia e larga; o resto é discreto */
+.ac-actions { align-items:center; }
+.appt-card .ac-btn { border-color:transparent; background:var(--bg-inp); color:var(--tx2); }
+.appt-card .ac-btn.bad { background:transparent; color:var(--s-cancelled); margin-left:auto; }
+.appt-card :is(.ac-btn.ok, .ac-btn.done:not(.ok ~ .done)) { order:-1; flex:1 0 100%; justify-content:center; min-height:44px; background:var(--acc); color:var(--on-acc); font-weight:800; }
+
+.today-title, .page-title { font-size:28px !important; font-weight:800; letter-spacing:-.8px; line-height:1.15; }
+.sec-title { letter-spacing:.9px; }
+.modal-body > .form-group { margin-bottom:var(--sp-md); }
+
+/* Listas longas só desenham o que está na tela */
+.pat-item { content-visibility:auto; contain-intrinsic-size:auto 72px; }
+
+/* Tela de atendimento */
+.appt-card .ac-btn.attend { order:-2; flex:1 0 100%; justify-content:center; min-height:46px; background:var(--acc); color:var(--on-acc); font-weight:800; }
+.appt-card .ac-actions .attend ~ .ac-btn:is(.ok, .done) { order:0; flex:0 0 auto; min-height:40px; background:var(--bg-inp); color:var(--tx1); font-weight:700; }
+.att-who { display:flex; align-items:center; gap:12px; margin-bottom:var(--sp-md); }
+.att-who strong { display:block; font-size:18px; letter-spacing:-.3px; }
+.att-who small { display:block; color:var(--tx2); font-size:12px; margin-top:2px; }
+.att-return [aria-pressed="true"] { background:var(--acc); color:var(--on-acc); border-color:var(--acc); }
+.att-block { margin-bottom:8px; border:1px solid var(--bdr); border-radius:14px; background:var(--bg-inp); padding:0 12px; }
+.att-block summary { min-height:44px; display:flex; align-items:center; font-weight:800; font-size:13px; cursor:pointer; }
+.att-block[open] { padding-bottom:8px; }
+.att-row { display:flex; justify-content:space-between; gap:12px; padding:6px 0; border-top:1px solid var(--bdr); font-size:13px; }
+.att-row span { color:var(--tx2); flex-shrink:0; }
+.att-row b { text-align:right; font-weight:600; }
+.att-files, .att-links { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
+.att-now { margin:var(--sp-md) 0 var(--sp-sm); }
+.price-chips { margin-bottom:var(--sp-md); }
+@media(min-width:768px) { .appt-card .ac-btn.attend { flex:0 0 220px; } .appt-card .ac-actions .attend ~ .ac-btn:is(.ok, .done) { flex:0 0 auto; } }

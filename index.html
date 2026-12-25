@@ -2,6 +2,8 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob: https://reaxzmbmdsmdztmhnckk.supabase.co wss://reaxzmbmdsmdztmhnckk.supabase.co; object-src 'none'; frame-src blob:; base-uri 'self'; form-action 'self'">
+  <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#2D4464" id="theme-meta-color">
   <meta name="description" content="Agenda Profissional — Anderson Vale, Cirurgião-Dentista, CRO-PI 006903">
@@ -14,10 +16,14 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="design.css">
+  <link rel="stylesheet" href="polish.css">
+  <link rel="stylesheet" href="themes.css">
+  <link rel="stylesheet" href="premium.css">
   <!-- defer: these must not block parsing/first paint (splash screen included) while the
        CDN script downloads. `defer` still guarantees this order, and that all three run
        before DOMContentLoaded — same as before, just non-blocking. -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js" defer></script>
+  <script src="vendor/supabase-js.js" defer></script>
   <script src="supabase-config.js" defer></script>
 
   <!-- Critical CSS: inline so splash renders correctly even with old SW cache -->
@@ -59,11 +65,8 @@
   <!-- HEADER -->
   <header class="app-hdr">
     <div class="hdr-logo">
-      <img src="icons/icon-white.png" alt="AV" class="hdr-logo-icon" id="hdr-icon">
-      <div class="hdr-logo-text">
-        <span class="hdr-name">Anderson Vale</span>
-        <span class="hdr-sub">Cirurgião-Dentista</span>
-      </div>
+      <img src="icons/icon-white.png" alt="Anderson Vale, Cirurgião-Dentista" class="hdr-logo-icon" id="hdr-icon">
+      
     </div>
     <div class="hdr-right">
       <div class="hdr-date-wrap">
@@ -138,6 +141,10 @@
           </svg>
           Prontuário
         </button>
+        <button class="sb-item" data-view="finance">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+          Financeiro
+        </button>
         <button class="sb-item" data-view="budgets">
           <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
@@ -209,19 +216,17 @@
       </svg>
       <span>Pacientes</span>
     </button>
+    <button class="nav-btn" data-view="finance">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+      <span>Caixa</span>
+    </button>
     <button class="nav-btn" data-view="more">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>
       </svg>
       <span>Mais</span>
     </button>
-    <button class="nav-btn" data-view="settings">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="12" cy="12" r="3"/>
-        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-      </svg>
-      <span>Config</span>
-    </button>
+    
   </nav>
 
   <!-- FAB -->
@@ -239,7 +244,7 @@
   </div>
 
   <!-- TOAST -->
-  <div class="toast" id="toast" role="alert" aria-live="polite"></div>
+  
 
   <!-- INSTALL PROMPT -->
   <div class="install-prompt" id="install-prompt" role="complementary" aria-label="Instalar aplicativo">
@@ -287,5 +292,11 @@
 </style>
 
 <script src="app.js" defer></script>
+<script src="finance.js" defer></script>
+<script src="clinical.js" defer></script>
+<script src="extras.js" defer></script>
+<script src="polish.js" defer></script>
+<script src="care.js" defer></script>
+<script src="premium.js" defer></script>
 </body>
 </html>

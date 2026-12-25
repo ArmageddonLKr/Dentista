@@ -29,6 +29,7 @@ const BUDGETS_KEY = 'av_patient_budgets';
 const PRICE_TABLE_KEY = 'av_price_table';
 const PENDING_KEY = 'av_pending_sync';
 const BACKUP_KEY = 'av_backup_pre_sync';
+const DELETED_KEY = 'av_pending_delete';
 
 // ── CLOUD SYNC (Supabase) ──────────────────────────────────
 // `sb` stays null if the CDN script didn't load (e.g. first-ever visit with no
@@ -90,10 +91,21 @@ async function cloudUpsertAppt(a) {
   // Só sai da fila se não houve outra alteração enquanto este envio acontecia.
   if (loadPending()[a.id] === version) setPending(a.id);
 }
+function loadDeleted() {
+  try { return JSON.parse(localStorage.getItem(DELETED_KEY)) || []; } catch { return []; }
+}
+function saveDeleted(list) {
+  try { localStorage.setItem(DELETED_KEY, JSON.stringify(list)); } catch {}
+}
 async function cloudDeleteAppt(id) {
+  if (!loadDeleted().includes(id)) saveDeleted([...loadDeleted(), id]);
   if (!sb) return;
+  // Sem login o banco não apaga nada e não dá erro, então a exclusão continua na fila.
+  const user = await cloudCurrentUser();
+  if (!user) return;
   const { error } = await sb.from('appointments').delete().eq('id', id);
   if (error) throw error;
+  saveDeleted(loadDeleted().filter(x => x !== id));
 }
 async function cloudUpsertSettings() {
   if (!sb) return;
@@ -114,6 +126,7 @@ async function syncFromCloud({ silent } = {}) {
   if (!user) return;
   try {
     // Primeiro envia o que está na fila, depois baixa.
+    await Promise.all(loadDeleted().map(id => cloudDeleteAppt(id).catch(() => {})));
     await Promise.all(state.appointments.filter(a => a.id in loadPending())
       .map(a => cloudUpsertAppt(a).catch(() => {})));
     const [{ data: appts, error: e1 }, { data: settingsRow, error: e2 }] = await Promise.all([
@@ -127,7 +140,8 @@ async function syncFromCloud({ silent } = {}) {
       await Promise.all(state.appointments.map(a => cloudUpsertAppt(a).catch(() => {})));
       showToast(`${state.appointments.length} agendamento(s) enviados para a nuvem.`, 3500);
     } else {
-      const cloud = appts.map(apptFromDbRow);
+      const deleted = new Set(loadDeleted());
+      const cloud = appts.map(apptFromDbRow).filter(a => !deleted.has(a.id));
       const firstRun = localStorage.getItem(PENDING_KEY) === null;
       seedPending(cloud);
       // O que ainda está na fila vale a versão do aparelho; o resto vem da nuvem.
@@ -561,26 +575,12 @@ function applyTheme(t) {
 }
 
 // ── TOAST ──────────────────────────────────────────────────
-function showToast(msg, duration=2500) {
-  const el = document.getElementById('toast');
-  // Push toast above install prompt if it's visible
-  const ip = document.getElementById('install-prompt');
-  if (ip?.classList.contains('show')) {
-    el.style.bottom = 'calc(var(--nav) + 180px + env(safe-area-inset-bottom,0px))';
-  } else {
-    el.style.bottom = '';
-  }
-  el.textContent = msg;
-  el.classList.add('show');
-  clearTimeout(el._t);
-  el._t = setTimeout(()=>{ el.classList.remove('show'); el.style.bottom=''; }, duration);
-}
 
 // ── RENDER SYSTEM ──────────────────────────────────────────
 // The mobile bottom nav has no room for Histórico/Prontuário/Orçamento as
 // direct tabs, so they live behind a "Mais" entry there; the desktop sidebar
 // has room and lists them directly. Either way they're views like any other.
-const MORE_VIEWS = ['history','records','budgets','prices'];
+const MORE_VIEWS = ['history','records','budgets','prices','settings'];
 function switchView(v) {
   state.view = v;
   // nav
@@ -597,9 +597,13 @@ function renderView() {
   const renders = {
     today:renderToday, week:renderWeek, month:renderMonth, patients:renderPatients, settings:renderSettings,
     more:renderMore, history:renderHistory, records:renderRecordsList, budgets:renderBudgetsList,
-    prices:renderPriceTableView,
+    prices:renderPriceTableView, finance:renderFinance,
   };
   (renders[state.view]||renderToday)(wrap);
+  if (state.view==='today') { paintDayExams(wrap); paintBackupReminder(wrap); paintDayHero(wrap); }
+  paintBell();
+  if (state.view==='settings') paintPinSettings(wrap);
+  paintSyncBanner();
   updatePendingCount();
 }
 function renderHeader() {
@@ -669,8 +673,8 @@ function renderToday(wrap) {
     ${upcoming ? `
     <div class="next-banner show" id="next-banner">
       <div class="nb-label">Próximo atendimento</div>
-      <div class="nb-name">${upcoming.patientName}</div>
-      <div class="nb-meta">${upcoming.procedure}</div>
+      <div class="nb-name">${esc(upcoming.patientName)}</div>
+      <div class="nb-meta">${esc(upcoming.procedure)}</div>
       <div class="nb-time">${upcoming.startTime}</div>
     </div>` : ''}
 
@@ -775,15 +779,24 @@ function buildApptCard(a, idx=0) {
       ${a.patientPhone?`<span class="ac-meta-item">${iconSVG('phone',13)} ${esc(a.patientPhone)}</span>`:''}
     </div>
     ${a.notes?`<div style="margin-top:5px;font-size:12px;color:var(--tx3);font-style:italic">${esc(a.notes)}</div>`:''}
+    ${cardExtras(a)}
     <div class="ac-actions">
+      ${whatsappButton(a)}
       <button class="ac-btn" data-action="detail" data-id="${a.id}">${iconSVG('eye',13)} Ver</button>
       <button class="ac-btn" data-action="edit" data-id="${a.id}">${iconSVG('edit',13)} Editar</button>
       ${a.status==='scheduled'?`<button class="ac-btn ok" data-action="confirm" data-id="${a.id}">${iconSVG('check',13)} Confirmar</button>`:''}
       ${(a.status==='scheduled'||a.status==='confirmed')?`<button class="ac-btn done" data-action="complete" data-id="${a.id}">${iconSVG('check-circle',13)} Concluir</button>`:''}
       ${a.patientPhone?`<button class="ac-btn" data-action="call" data-id="${a.id}">${iconSVG('phone',13)} Ligar</button>`:''}
-      <button class="ac-btn bad" data-action="cancel" data-id="${a.id}">${iconSVG('x',13)} Cancelar</button>
+      ${(a.status==='scheduled'||a.status==='confirmed')?`<button class="ac-btn bad" data-action="cancel" data-id="${a.id}">${iconSVG('x',13)} Cancelar</button>`:''}
     </div>
   </div>`;
+}
+
+function setStatusWithUndo(id, status, message) {
+  const before = getApptById(id)?.status;
+  updateStatus(id, status);
+  renderView();
+  showToast(message, 2800, {undo:()=>{ updateStatus(id, before); renderView(); }});
 }
 
 function bindApptCards(wrap) {
@@ -793,14 +806,14 @@ function bindApptCards(wrap) {
       const {action, id} = btn.dataset;
       if (action==='detail') openModal('detail',{id});
       else if (action==='edit') openModal('edit',{id});
-      else if (action==='confirm') { updateStatus(id,'confirmed'); renderView(); showToast('Consulta confirmada!'); }
-      else if (action==='complete') { updateStatus(id,'completed'); renderView(); showToast('Consulta concluída!'); }
-      else if (action==='cancel') { if(confirm('Cancelar este agendamento?')){ updateStatus(id,'cancelled'); renderView(); showToast('Agendamento cancelado.'); } }
+      else if (action==='confirm') setStatusWithUndo(id,'confirmed','Consulta confirmada!');
+      else if (action==='complete') { setStatusWithUndo(id,'completed','Consulta concluída!'); celebrate(); }
+      else if (action==='cancel') { if(confirm('Cancelar este agendamento?')) setStatusWithUndo(id,'cancelled','Agendamento cancelado.'); }
       else if (action==='call') { const a=getApptById(id); if(a?.patientPhone) window.open(`tel:${a.patientPhone}`); }
     });
   });
   wrap.querySelectorAll('.appt-card').forEach(card=>{
-    card.addEventListener('click', ()=>openModal('detail',{id:card.dataset.id}));
+    card.addEventListener('click', e=>{ if(!e.target.closest('a')) openModal('detail',{id:card.dataset.id}); });
   });
 }
 
@@ -839,7 +852,11 @@ function renderWeek(wrap) {
     </div>
 
     <div class="divider"></div>
-    <div id="week-day-detail"></div>
+    <div id="week-day-detail">${days.map(d=>{
+      const list = apptsByDate(dateKey(d)).filter(a=>a.status!=='cancelled');
+      return list.length ? `<div class="week-list-day">${DAYS_PT[d.getDay()]}, ${d.getDate()}</div>${list.map(a=>`
+        <div class="fin-row week-item" data-id="${a.id}"><div class="fin-info"><div class="fin-name">${esc(a.patientName)}</div><div class="fin-desc">${esc(a.procedure||'')}</div></div><div class="fin-value">${esc(a.startTime)}</div></div>`).join('')}` : '';
+    }).join('') || '<div class="fin-empty">Semana livre.</div>'}</div>
   `;
 
   wrap.querySelector('#prev-week').addEventListener('click',()=>{state.currentWeek=addWeeks(state.currentWeek,-1);renderView();});
@@ -853,6 +870,7 @@ function renderWeek(wrap) {
       switchView('today');
     });
   });
+  wrap.querySelectorAll('.week-item').forEach(c=>c.addEventListener('click',()=>openModal('detail',{id:c.dataset.id})));
   wrap.querySelectorAll('.wchip[data-id]').forEach(c=>{
     c.addEventListener('click',e=>{e.stopPropagation();openModal('detail',{id:c.dataset.id});});
   });
@@ -938,7 +956,7 @@ function renderMonthDayList(dateStr, container) {
 function renderPatients(wrap) {
   const q = state.searchQuery.toLowerCase();
   let patients = uniquePatients();
-  if (q) patients = patients.filter(p=>p.name.toLowerCase().includes(q));
+  if (q) patients = patients.filter(p=>matchPatient(p.name, q));
 
   wrap.innerHTML = `
     <div class="sec-hdr" style="margin-bottom:var(--sp-md)">
@@ -947,7 +965,7 @@ function renderPatients(wrap) {
     </div>
     <div class="pat-search">
       ${iconSVG('search')}
-      <input type="text" id="pat-search-inp" placeholder="Buscar paciente..." value="${state.searchQuery}">
+      <input type="text" id="pat-search-inp" placeholder="Buscar paciente..." value="${esc(state.searchQuery)}">
     </div>
     <div class="pat-list">
       ${patients.length===0
@@ -957,7 +975,8 @@ function renderPatients(wrap) {
             <div class="pat-avatar" style="background:${avatarColor(p.name)}">${esc(getInitials(p.name))}</div>
             <div class="pat-info">
               <div class="pat-name">${esc(p.name)}</div>
-              <div class="pat-meta">${p.count} atendimento${p.count!==1?'s':''} · Último: ${fmtDateShort(p.last)}</div>
+              <div class="pat-meta">${p.count} atendimento${p.count!==1?'s':''} </div>
+              <div class="pat-meta">${visitSummary(p.name)}</div>
             </div>
             <div class="pat-acts">
               ${p.phone?`<button class="pat-act-btn" data-phone="${esc(p.phone)}" title="Ligar">${iconSVG('phone')}</button>`:''}
@@ -992,6 +1011,14 @@ function renderMore(wrap) {
   wrap.innerHTML = `
     <div class="today-title" style="font-size:20px;margin-bottom:var(--sp-lg)">Mais</div>
     <div class="more-list">
+      <button class="more-item" data-view="settings">
+        <div class="set-icon">${iconSVG('settings')}</div>
+        <div class="more-item-txt">
+          <div class="set-lbl">Configurações</div>
+          <div class="set-sub">Tema, lembretes, backup e sincronização</div>
+        </div>
+        ${iconSVG('chevron-right',18)}
+      </button>
       <button class="more-item" data-view="history">
         <div class="set-icon">${iconSVG('clock')}</div>
         <div class="more-item-txt">
@@ -1062,7 +1089,7 @@ function renderRecordsList(wrap) {
   const q = (state.recordsQuery||'').toLowerCase();
   const records = loadPatientRecords();
   let patients = uniquePatients();
-  if (q) patients = patients.filter(p=>p.name.toLowerCase().includes(q));
+  if (q) patients = patients.filter(p=>matchPatient(p.name, q));
 
   wrap.innerHTML = `
     <div class="sec-hdr" style="margin-bottom:var(--sp-md)">
@@ -1104,14 +1131,14 @@ function renderBudgetsList(wrap) {
   const q = (state.budgetsQuery||'').toLowerCase();
   const budgets = loadPatientBudgets();
   let patients = uniquePatients();
-  if (q) patients = patients.filter(p=>p.name.toLowerCase().includes(q));
+  if (q) patients = patients.filter(p=>matchPatient(p.name, q));
 
   let sumAll = 0, sumApproved = 0;
   Object.values(budgets).forEach(b=>{
     (b.items||[]).forEach(it=>{
       const v = parseFloat(it.value)||0;
       sumAll += v;
-      if (it.status==='approved') sumApproved += v;
+      if (it.status==='approved'||it.status==='paid') sumApproved += v;
     });
   });
 
@@ -1139,7 +1166,7 @@ function renderBudgetsList(wrap) {
               <div class="pat-avatar" style="background:${avatarColor(p.name)}">${esc(getInitials(p.name))}</div>
               <div class="pat-info">
                 <div class="pat-name">${esc(p.name)}</div>
-                <div class="pat-meta">${b?.items?.length ? `${b.items.length} item${b.items.length!==1?'s':''} · ${fmtCurrency(total)}` : 'Sem orçamento ainda'}</div>
+                <div class="pat-meta">${b?.items?.length ? `${b.items.length} ${b.items.length!==1?'itens':'item'} · ${fmtCurrency(total)}` : 'Sem orçamento ainda'}</div>
               </div>
             </div>`;
           }).join('')
@@ -1271,7 +1298,7 @@ function renderSettings(wrap) {
         <div class="set-item">
           <div class="set-item-l">
             <div class="set-icon">${iconSVG('upload')}</div>
-            <div><div class="set-lbl">Importar dados</div><div class="set-sub">Carregar agendamentos de um arquivo JSON</div></div>
+            <div><div class="set-lbl">Importar dados</div><div class="set-sub">Carregar um backup (arquivo JSON)</div></div>
           </div>
           <button class="ac-btn" id="import-btn" style="flex:none">Importar</button>
         </div>
@@ -1295,6 +1322,17 @@ function renderSettings(wrap) {
             <div><div class="set-lbl">Sincronizado com a nuvem</div><div class="set-sub">Os agendamentos aparecem automaticamente em qualquer aparelho com este app</div></div>
           </div>
         </div>
+      </div>
+    </div>` : sb ? `
+    <div class="set-section">
+      <div class="set-section-title">Sincronização</div>
+      <div class="set-card">
+        <form class="login-form" id="login-form">
+          <div class="set-sub">Entre para salvar na nuvem. Sem entrar, tudo continua salvo neste aparelho.</div>
+          <input type="email" id="login-email" autocomplete="username" placeholder="E-mail" value="${esc(window.AV_ACCOUNT_EMAIL||'')}" required>
+          <input type="password" id="login-pass" autocomplete="current-password" placeholder="Senha" required>
+          <button type="submit" class="btn btn-primary">Entrar</button>
+        </form>
       </div>
     </div>` : ''}
 
@@ -1337,6 +1375,12 @@ function renderSettings(wrap) {
   wrap.querySelector('#work-start').addEventListener('change',e=>{state.workStart=parseInt(e.target.value);saveSettings();});
   wrap.querySelector('#work-end').addEventListener('change',e=>{state.workEnd=parseInt(e.target.value);saveSettings();});
   wrap.querySelector('#export-btn').addEventListener('click',exportData);
+  wrap.querySelector('#login-form')?.addEventListener('submit',async e=>{
+    e.preventDefault();
+    const ok = await cloudSignIn(wrap.querySelector('#login-email').value.trim(), wrap.querySelector('#login-pass').value);
+    showToast(ok ? 'Conectado. Sincronizando.' : 'Não foi possível entrar. Confira a senha e a internet.', 3500);
+    if (ok) renderSettings();
+  });
   wrap.querySelector('#import-btn').addEventListener('click',()=>wrap.querySelector('#import-file').click());
   wrap.querySelector('#import-file').addEventListener('change',importData);
   wrap.querySelector('#clear-btn').addEventListener('click',()=>{
@@ -1449,13 +1493,13 @@ function renderAddModal(prefill={}) {
       <div class="form-group">
         <label>Paciente *</label>
         <div class="ac-wrap">
-          <input type="text" id="f-patient" placeholder="Nome do paciente" value="${prefill.patientName||''}" autocomplete="off">
+          <input type="text" id="f-patient" placeholder="Nome do paciente" value="${esc(prefill.patientName||'')}" autocomplete="off">
           <div class="ac-dropdown hidden" id="ac-drop"></div>
         </div>
       </div>
       <div class="form-group">
         <label>Telefone</label>
-        <input type="tel" id="f-phone" placeholder="(00) 00000-0000" value="${prefill.patientPhone||''}">
+        <input type="tel" id="f-phone" placeholder="(00) 00000-0000" value="${esc(prefill.patientPhone||'')}">
       </div>
       <div class="form-group">
         <label>Procedimento *</label>
@@ -1660,6 +1704,12 @@ function renderDetailModal(id) {
       <button class="btn btn-primary" id="detail-done">OK</button>
     </div>
   `;
+  if (a.patientName) {
+    sheet.querySelector('.detail-grid').insertAdjacentHTML('afterend','<div class="detail-pending"></div>');
+    paintPending(sheet.querySelector('.detail-pending'), a.patientName);
+    sheet.querySelector('.detail-pending').insertAdjacentHTML('beforeend','<button class="ac-btn open-patient" type="button">Abrir ficha do paciente</button>');
+    sheet.querySelector('.open-patient').addEventListener('click',()=>openModal('patient',{name:a.patientName}));
+  }
   sheet.querySelector('#modal-close-btn').addEventListener('click',closeModal);
   sheet.querySelector('#detail-done').addEventListener('click',closeModal);
   sheet.querySelector('#detail-edit')?.addEventListener('click',()=>openModal('edit',{id}));
@@ -1696,6 +1746,12 @@ function renderPatientModal(name) {
       <button class="pat-tab${state.patientTab==='history'?' active':''}" data-tab="history">Histórico</button>
       <button class="pat-tab${state.patientTab==='record'?' active':''}" data-tab="record">Prontuário</button>
       <button class="pat-tab${state.patientTab==='budget'?' active':''}" data-tab="budget">Orçamento</button>
+      <button class="pat-tab${state.patientTab==='procedures'?' active':''}" data-tab="procedures">Procedimentos</button>
+      <button class="pat-tab${state.patientTab==='exams'?' active':''}" data-tab="exams">Exames</button>
+      <button class="pat-tab${state.patientTab==='rx'?' active':''}" data-tab="rx">Receita</button>
+      <button class="pat-tab${state.patientTab==='teeth'?' active':''}" data-tab="teeth">Dentes</button>
+      <button class="pat-tab${state.patientTab==='plan'?' active':''}" data-tab="plan">Plano</button>
+      <button class="pat-tab${state.patientTab==='docs'?' active':''}" data-tab="docs">Documentos</button>
     </div>
     <div id="pat-tab-body"></div>
   `;
@@ -1710,7 +1766,14 @@ function renderPatientModal(name) {
   const body = sheet.querySelector('#pat-tab-body');
   if (state.patientTab==='record') renderPatientRecordTab(body, name);
   else if (state.patientTab==='budget') renderPatientBudgetTab(body, name);
+  else if (state.patientTab==='procedures') renderProceduresTab(body, name);
+  else if (state.patientTab==='exams') renderExamsTab(body, name);
+  else if (state.patientTab==='rx') renderPrescriptionTab(body, name);
+  else if (state.patientTab==='teeth') renderTeethTab(body, name);
+  else if (state.patientTab==='plan') renderPlanTab(body, name);
+  else if (state.patientTab==='docs') renderDocsTab(body, name);
   else renderPatientHistoryTab(body, name, history, phone);
+  sheet.querySelector('.pat-tab.active')?.scrollIntoView({block:'nearest', inline:'nearest'});
 }
 
 function renderPatientHistoryTab(body, name, history, phone) {
@@ -1742,6 +1805,7 @@ function renderPatientHistoryTab(body, name, history, phone) {
       <button class="btn btn-primary" id="ph-new">+ Agendar</button>
     </div>
   `;
+  paintPending(body.querySelector('.pat-history-stats')?.nextElementSibling, name);
   body.querySelector('#ph-call')?.addEventListener('click',()=>window.open(`tel:${phone}`));
   body.querySelector('#ph-new').addEventListener('click',()=>openModal('add',{patientName:name,patientPhone:phone}));
   body.querySelectorAll('[data-id]').forEach(item=>{
@@ -1768,6 +1832,10 @@ function renderPatientRecordTab(body, name) {
         <textarea id="rec-conditions" rows="2" placeholder="Ex: Diabetes, Hipertensão...">${esc(rec.conditions)}</textarea>
       </div>
       <div class="form-group" style="margin-bottom:0">
+        <label>Recado para o próximo atendimento</label>
+        <textarea id="rec-next" rows="2" placeholder="Ex: conferir a panorâmica e a sutura">${esc(rec.nextVisit||'')}</textarea>
+      </div>
+      <div class="form-group" style="margin-bottom:0">
         <label>Anotações clínicas</label>
         <textarea id="rec-notes" rows="6" placeholder="Anamnese, evolução do tratamento, observações gerais...">${esc(rec.notes)}</textarea>
       </div>
@@ -1782,6 +1850,7 @@ function renderPatientRecordTab(body, name) {
       medications: body.querySelector('#rec-medications').value.trim(),
       conditions: body.querySelector('#rec-conditions').value.trim(),
       notes: body.querySelector('#rec-notes').value.trim(),
+      nextVisit: body.querySelector('#rec-next').value.trim(),
     });
     showToast('Prontuário salvo neste aparelho.');
     renderPatientRecordTab(body, name);
@@ -1802,7 +1871,7 @@ function renderPatientBudgetTab(body, name) {
 
   function updateTotals() {
     const totalAll = items.reduce((s,i)=>s+(parseFloat(i.value)||0),0);
-    const totalApproved = items.filter(i=>i.status==='approved').reduce((s,i)=>s+(parseFloat(i.value)||0),0);
+    const totalApproved = items.filter(i=>i.status==='approved'||i.status==='paid').reduce((s,i)=>s+(parseFloat(i.value)||0),0);
     const elAll = body.querySelector('#budget-total-all');
     const elApproved = body.querySelector('#budget-total-approved');
     if (elAll) elAll.textContent = fmtCurrency(totalAll);
@@ -1817,7 +1886,7 @@ function renderPatientBudgetTab(body, name) {
       body.querySelector('.budget-item:last-child .budget-desc')?.focus();
     });
     body.querySelectorAll('.budget-del-btn').forEach(b=>{
-      b.addEventListener('click',()=>{
+      holdToDelete(b,()=>{
         const idx = items.findIndex(i=>i.id===b.dataset.del);
         if (idx>-1) items.splice(idx,1);
         persist();
@@ -1857,14 +1926,18 @@ function renderPatientBudgetTab(body, name) {
     body.querySelectorAll('.budget-status').forEach(sel=>{
       sel.addEventListener('change',()=>{
         const it = items.find(i=>i.id===sel.dataset.id);
-        if (it) { it.status = sel.value; persist(); updateTotals(); }
+        if (it) {
+          it.status = sel.value;
+          if (sel.value==='paid') it.paidAt = it.paidAt || today(); else delete it.paidAt;
+          persist(); updateTotals();
+        }
       });
     });
   }
 
   function draw() {
     const totalAll = items.reduce((s,i)=>s+(parseFloat(i.value)||0),0);
-    const totalApproved = items.filter(i=>i.status==='approved').reduce((s,i)=>s+(parseFloat(i.value)||0),0);
+    const totalApproved = items.filter(i=>i.status==='approved'||i.status==='paid').reduce((s,i)=>s+(parseFloat(i.value)||0),0);
     const priceTable = loadPriceTable().filter(p=>p.name);
     body.innerHTML = `
       <div class="modal-body">
@@ -1883,6 +1956,7 @@ function renderPatientBudgetTab(body, name) {
                   <select class="budget-status" data-id="${it.id}">
                     <option value="pending"${(it.status==='pending'||!it.status)?' selected':''}>Pendente</option>
                     <option value="approved"${it.status==='approved'?' selected':''}>Aprovado</option>
+                    <option value="paid"${it.status==='paid'?' selected':''}>Pago</option>
                     <option value="rejected"${it.status==='rejected'?' selected':''}>Recusado</option>
                   </select>
                   <button class="budget-del-btn" data-del="${it.id}" title="Remover item">${iconSVG('trash',15)}</button>
@@ -1912,8 +1986,17 @@ function lastExportLabel() {
   if (days === 1) return 'Último backup: ontem';
   return `Último backup: há ${days} dias`;
 }
-function exportData() {
-  const data = {appointments:state.appointments, exportedAt:isoNow(), version:'1.0'};
+async function exportData() {
+  let files = [];
+  try { files = await exportFiles(); } catch { showToast('Os anexos ficaram de fora do backup.', 4000); }
+  const data = {
+    clinical:loadClinical(), files,
+    appointments:state.appointments,
+    patientRecords:loadPatientRecords(),
+    patientBudgets:loadPatientBudgets(),
+    priceTable:loadPriceTable(),
+    exportedAt:isoNow(), version:'1.1',
+  };
   const blob = new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -1921,7 +2004,27 @@ function exportData() {
   URL.revokeObjectURL(url);
   localStorage.setItem(LAST_EXPORT_KEY, Date.now().toString());
   showToast('Dados exportados!');
-  renderSettings();
+  renderView();
+}
+// Junta prontuários, orçamentos e preços: em conflito, vale o mais recente.
+function importExtras(parsed) {
+  const merge = (key, current, incoming) => {
+    if (!incoming || typeof incoming !== 'object') return;
+    Object.entries(incoming).forEach(([name, v]) => {
+      if (!current[name] || (v?.updatedAt||'') > (current[name].updatedAt||'')) current[name] = v;
+    });
+    try { localStorage.setItem(key, JSON.stringify(current)); }
+    catch { showToast('Não foi possível salvar (armazenamento cheio ou bloqueado).', 4000); }
+  };
+  merge(RECORDS_KEY, loadPatientRecords(), parsed.patientRecords);
+  merge(BUDGETS_KEY, loadPatientBudgets(), parsed.patientBudgets);
+  merge(CLINICAL_KEY, loadClinical(), parsed.clinical);
+  importFiles(parsed.files).catch(()=>showToast('Não foi possível restaurar os anexos.', 4000));
+  if (Array.isArray(parsed.priceTable)) {
+    const list = loadPriceTable();
+    parsed.priceTable.forEach(p => { if (p?.name && !findPriceTableEntry(p.name)) list.push(p); });
+    savePriceTable(list);
+  }
 }
 function importData(e) {
   const file = e.target.files[0];
@@ -1946,8 +2049,10 @@ function importData(e) {
           status: STATUS_LABELS[a.status] ? a.status : 'scheduled',
           startTime: typeof a.startTime === 'string' ? a.startTime : '',
         }));
-      if (!appts.length) { showToast('Nenhum agendamento válido no arquivo.'); return; }
-      if (confirm(`Importar ${appts.length} agendamento(s)? Isso vai juntar com os dados atuais.`)) {
+      const hasExtras = !!(parsed.patientRecords || parsed.patientBudgets || parsed.priceTable);
+      if (!appts.length && !hasExtras) { showToast('Nenhum dado válido no arquivo.'); return; }
+      if (confirm(`Importar ${appts.length} agendamento(s)${hasExtras ? ', prontuários, orçamentos e preços' : ''}? Isso vai juntar com os dados atuais.`)) {
+        importExtras(parsed);
         const added = appts.filter(a=>!state.appointments.find(x=>x.id===a.id));
         added.forEach(a=>state.appointments.push(a));
         saveAppointments();
@@ -2000,14 +2105,14 @@ function iconSVG(name, size=20) {
 }
 
 // ── CLOUD SIGN-IN ──────────────────────────────────────────
-// There's only one user of this app (Anderson), so there's no login screen —
-// the app signs itself in with a fixed account (window.AV_ACCOUNT_*, from
-// supabase-config.js) so every device syncs to the same agenda automatically.
+// O aparelho entra uma vez e a sessão fica salva. Sem sessão o app continua
+// funcionando normalmente e guarda tudo na fila até alguém entrar.
 async function ensureCloudSignedIn() {
-  if (!sb || !window.AV_ACCOUNT_EMAIL) return false;
+  if (!sb) return false;
   try {
     const { data: { session } } = await sb.auth.getSession();
     if (session) return true;
+    if (!window.AV_ACCOUNT_PASSWORD) return false;
     const { error } = await sb.auth.signInWithPassword({
       email: window.AV_ACCOUNT_EMAIL, password: window.AV_ACCOUNT_PASSWORD,
     });
@@ -2015,6 +2120,48 @@ async function ensureCloudSignedIn() {
   } catch {
     return false;
   }
+}
+async function connectCloud() {
+  const user = await cloudCurrentUser();
+  if (!user) return;
+  state.userEmail = user.email;
+  state.needsLogin = false;
+  document.getElementById('sync-banner')?.remove();
+  await withTimeout(syncFromCloud(), 8000);
+  subscribeRealtime(user.id);
+}
+async function cloudSignIn(email, password) {
+  if (!sb) return false;
+  try {
+    const { error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) return false;
+  } catch { return false; }
+  await connectCloud();
+  return true;
+}
+function paintDayExams(wrap) {
+  const list = examsOfDay(state.selectedDate);
+  if (!list.length) return;
+  wrap.querySelector('.today-topbar')?.insertAdjacentHTML('afterend', `<div class="day-exams">${list.map(e=>`
+    <div class="fin-row" data-exam-of="${esc(e.patient)}"><div class="fin-info"><div class="fin-name">Exame: ${esc(e.name)}</div><div class="fin-desc">${esc(e.patient)}</div></div><div class="fin-value">${esc(e.time||'')}</div></div>`).join('')}</div>`);
+  wrap.querySelectorAll('[data-exam-of]').forEach(r=>r.addEventListener('click',()=>openModal('patient',{name:r.dataset.examOf, tab:'exams'})));
+}
+
+// renderView() redesenha a área principal, por isso o aviso é recolocado a cada tela.
+function showSyncBanner() {
+  state.needsLogin = true;
+  paintSyncBanner();
+}
+function paintSyncBanner() {
+  const main = document.getElementById('main-content');
+  if (!main || !state.needsLogin || state.view === 'settings' || document.getElementById('sync-banner')) return;
+  const b = document.createElement('button');
+  b.id = 'sync-banner';
+  b.type = 'button';
+  b.className = 'sync-banner';
+  b.textContent = 'Sincronização pausada. Toque para entrar.';
+  b.addEventListener('click', () => switchView('settings'));
+  main.prepend(b);
 }
 
 // ── INSTALL PROMPT ─────────────────────────────────────────
@@ -2205,18 +2352,12 @@ async function startApp() {
   if (params.get('action')==='new') openModal('add',{});
   if (params.get('view')) switchView(params.get('view'));
 
-  // Sign in silently, then pull the latest agenda from the cloud and keep listening
+  // With a saved session, pull the latest agenda from the cloud and keep listening
   // for changes made from other devices. Capped so a slow connection can't leave a
   // first-time device stuck on the spinner indefinitely.
   const signedIn = await withTimeout(ensureCloudSignedIn(), 8000);
-  if (signedIn) {
-    const user = await cloudCurrentUser();
-    if (user) {
-      state.userEmail = user.email;
-      await withTimeout(syncFromCloud(), 8000);
-      subscribeRealtime(user.id);
-    }
-  }
+  if (signedIn) await connectCloud();
+  else if (sb && navigator.onLine) showSyncBanner();
   if (!hadLocalCache) renderView(); // guarantee at least one paint even if the cloud step above never resolved
 }
 
@@ -2237,9 +2378,7 @@ document.addEventListener('DOMContentLoaded', ()=>{
   });
 
   // Notification icon
-  document.getElementById('btn-notify')?.addEventListener('click',()=>{
-    switchView('settings');
-  });
+  document.getElementById('btn-notify')?.addEventListener('click',openNotices);
 
   // Install button (header)
   document.getElementById('install-btn')?.addEventListener('click',async()=>{
@@ -2287,24 +2426,6 @@ document.addEventListener('DOMContentLoaded', ()=>{
     if (state.notificationsEnabled) scheduleNotifications();
   });
 
-  // Check notifications
-  if('serviceWorker' in navigator) {
-    // Relative path so the SW registers correctly even when hosted on a subpath
-    // (e.g. GitHub Pages: user.github.io/dentista/).
-    navigator.serviceWorker.register('sw.js').then(reg=>{
-      console.log('SW registered');
-    }).catch(e=>console.log('SW error',e));
-
-    // Auto-reload when a NEW SW takes control (delivers updated files). Skip the
-    // very first install (no previous controller) to avoid a spurious reload.
-    const hadController = !!navigator.serviceWorker.controller;
-    let swRefreshing = false;
-    navigator.serviceWorker.addEventListener('controllerchange', ()=>{
-      if (swRefreshing || !hadController) return;
-      swRefreshing = true;
-      showToast('✨ Atualizando para nova versão...', 2500);
-      setTimeout(()=> window.location.reload(), 2600);
-    });
-  }
+  watchForUpdates();
 
 });

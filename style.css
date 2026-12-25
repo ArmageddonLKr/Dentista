@@ -1257,3 +1257,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 @media(max-width:360px){
   .ac-btn { font-size:10px; padding:5px 9px; }
 }
+
+/* Sincronização */
+.sync-banner { display:block; width:100%; padding:10px var(--sp-md); margin-bottom:var(--sp-sm); border-radius:var(--r-md); background:var(--bg-inp); color:var(--tx1); border:1px solid var(--bdr); font-size:13px; font-weight:600; }
+.login-form { display:flex; flex-direction:column; gap:var(--sp-sm); padding:var(--sp-md); }
+.login-form input { width:100%; padding:12px; border-radius:var(--r-md); background:var(--bg-inp); color:var(--tx1); border:1px solid var(--bdr); font-size:16px; }
