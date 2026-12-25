@@ -139,3 +139,29 @@ bindApptCards = function (wrap) {
     actions.firstElementChild.addEventListener('click', e => { e.stopPropagation(); openModal('attend', { id: a.id }); });
   });
 };
+
+// ── Orçamento pelo procedimento: preços à mão e um toque para lançar ──
+const budgetsListBefore = renderBudgetsList;
+renderBudgetsList = function (wrap) {
+  budgetsListBefore(wrap);
+  const n = loadPriceTable().filter(p => p.name).length;
+  wrap.querySelector('.sec-hdr')?.insertAdjacentHTML('afterend',
+    `<button class="btn btn-primary fin-export" id="go-prices">Meus preços por procedimento${n ? ` (${n})` : ''}</button>`);
+  wrap.querySelector('#go-prices')?.addEventListener('click', () => switchView('prices'));
+};
+
+const budgetTabBefore = renderPatientBudgetTab;
+renderPatientBudgetTab = function (body, name) {
+  budgetTabBefore(body, name);
+  const prices = loadPriceTable().filter(p => p.name && money(p.price) > 0);
+  body.querySelector('.record-updated')?.insertAdjacentHTML('afterend', prices.length
+    ? `<div class="sec-title">Toque para lançar</div><div class="anam-quick price-chips">${prices.map((p, i) =>
+        `<button class="ac-btn" data-price="${i}">${esc(p.name)} · ${fmtCurrency(money(p.price))}</button>`).join('')}</div>`
+    : '<div class="fin-note">Cadastre seus preços em Orçamento → Meus preços, e eles aparecem aqui.</div>');
+  body.querySelectorAll('[data-price]').forEach(b => b.addEventListener('click', () => {
+    const p = prices[b.dataset.price];
+    savePatientBudget(name, { items: [...(getPatientBudget(name).items || []), { id: uid(), desc: p.name, value: p.price, status: 'pending' }] });
+    showToast(`${p.name} no orçamento.`);
+    renderPatientBudgetTab(body, name);
+  }));
+};
