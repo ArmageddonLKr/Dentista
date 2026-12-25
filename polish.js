@@ -66,6 +66,11 @@ function openNotices() {
 
 // ── Saudação e anel do dia ──
 function paintDayHero(wrap) {
+  // A agenda vem primeiro; números, semana e aviso de backup vão para o fim.
+  ['.stats-grid', '.summary-banner', '.backup-banner'].forEach(sel => {
+    const el = wrap.querySelector(sel);
+    if (el) el.parentElement.appendChild(el);
+  });
   if (state.selectedDate !== today()) return;
   const list = apptsByDate(today()).filter(a => a.status !== 'cancelled');
   const done = list.filter(a => a.status === 'completed').length;
@@ -75,7 +80,7 @@ function paintDayHero(wrap) {
     : `Faltam ${list.length - done} de ${list.length} atendimentos.`;
   wrap.querySelector('.today-topbar')?.insertAdjacentHTML('afterend', `
     <div class="day-hero">
-      <div><div class="day-hello">${hello}, doutor</div><div class="day-text">${text}</div></div>
+      <div><div class="day-hello">${hello}, Anderson</div><div class="day-text">${text}</div></div>
       <svg viewBox="0 0 44 44" role="img" aria-label="${done} de ${list.length} concluídos">
         <circle cx="22" cy="22" r="18"/><circle class="ring" cx="22" cy="22" r="18" pathLength="100" style="--p:${list.length ? Math.round(done / list.length * 100) : 0}"/>
         <text x="22" y="26">${done}/${list.length}</text>

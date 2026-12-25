@@ -70,3 +70,6 @@ input:focus, select:focus, textarea:focus { box-shadow:0 0 0 3px color-mix(in sr
 
 @media (prefers-reduced-motion:reduce) { .note i, .burst { display:none; } }
 @media print { #toasts, .burst { display:none!important; } }
+
+.hdr-logo-icon { width:44px; height:44px; }
+.summary-banner, .stats-grid { margin-top:var(--sp-md); }
