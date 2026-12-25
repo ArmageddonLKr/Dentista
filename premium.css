@@ -34,3 +34,4 @@
 .att-files, .att-links { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
 .att-now { margin:var(--sp-md) 0 var(--sp-sm); }
 .price-chips { margin-bottom:var(--sp-md); }
+@media(min-width:768px) { .appt-card .ac-btn.attend { flex:0 0 220px; } .appt-card .ac-actions .attend ~ .ac-btn:is(.ok, .done) { flex:0 0 auto; } }

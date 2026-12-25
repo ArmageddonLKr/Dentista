@@ -99,7 +99,7 @@ function renderPlanTab(body, name) {
       <div class="fin-note">Para concluir um item, use a aba Procedimentos.</div>
     </div>`;
   body.querySelector('#plan-teeth')?.addEventListener('click', () => {
-    missing.forEach(([n, t]) => data.procedures.push({ id: uid(), desc: `Dente ${n}: ${TOOTH_STATES[t.state]}`, notes: t.note || '', date: today(), done: false }));
+    missing.forEach(([n, t]) => data.procedures.push({ id: uid(), desc: `Dente ${n}: ${t.note || TOOTH_STATES[t.state]}`, notes: '', date: today(), done: false }));
     if (saveClinical(name, data)) renderPlanTab(body, name);
   });
   body.querySelector('#plan-print')?.addEventListener('click', () => printDoc('Plano de tratamento', name,

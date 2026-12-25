@@ -165,3 +165,53 @@ renderPatientBudgetTab = function (body, name) {
     renderPatientBudgetTab(body, name);
   }));
 };
+
+// ── Dentes: ele digita, sem escolher em lista. O mapa fica como atalho ──
+function toothState(text) {
+  const t = text.toLowerCase();
+  if (/c[aá]rie/.test(t)) return 'caries';
+  if (/restaurad/.test(t)) return 'filled';
+  if (/ausente|extra[ií]d|perdid/.test(t)) return 'missing';
+  if (/coroa/.test(t)) return 'crown';
+  if (/canal feito|canal tratado/.test(t)) return 'root';
+  return 'treat';
+}
+const toothText = t => t.note || (t.state === 'ok' ? '' : TOOTH_STATES[t.state]);
+
+renderTeethTab = function (body, name) {
+  const data = getClinical(name);
+  const draw = () => {
+    const marked = Object.entries(data.teeth);
+    body.innerHTML = `
+      <div class="modal-body">
+        <div class="form-group"><label>Dente</label><input id="tooth-name" type="text" placeholder="Ex: 36 ou siso inferior" autocomplete="off"></div>
+        <div class="form-group"><label>O que tem</label><input id="tooth-note" type="text" placeholder="Ex: cárie, fratura, precisa de canal" autocomplete="off"></div>
+        <button class="btn btn-primary fin-export" id="tooth-save">Salvar dente</button>
+        ${marked.map(([n, t]) => `<div class="fin-row"><div class="fin-info"><div class="fin-name">Dente ${esc(n)}</div><div class="fin-desc">${esc(toothText(t))}</div></div>
+          <div class="fin-acts"><button class="ac-btn" data-fill="${esc(n)}">Corrigir</button></div></div>`).join('')}
+        <div class="fin-note">Se preferir, toque no mapa para preencher o número. Para apagar um dente, deixe "O que tem" vazio e salve.</div>
+        ${ARCHES.map(([label, teeth]) => `<div class="tooth-label">${label}</div><div class="tooth-row">${teeth.map(n =>
+          `<button class="tooth t-${esc(data.teeth[n]?.state || 'ok')}" data-tooth="${n}" aria-label="Dente ${n}">${n}</button>`).join('')}</div>`).join('')}
+      </div>`;
+    const nameField = body.querySelector('#tooth-name'), noteField = body.querySelector('#tooth-note');
+    const fill = n => {
+      nameField.value = n;
+      noteField.value = data.teeth[n] ? toothText(data.teeth[n]) : '';
+      noteField.focus();
+    };
+    body.querySelectorAll('[data-tooth], [data-fill]').forEach(b => b.addEventListener('click', () => fill(b.dataset.tooth || b.dataset.fill)));
+    const save = () => {
+      const key = nameField.value.trim().replace(/^dente\s+/i, '').toLowerCase();
+      const note = noteField.value.trim();
+      if (!key) return showToast('Escreva qual é o dente.');
+      if (note) data.teeth[key] = { state: toothState(note), note };
+      else delete data.teeth[key];
+      if (!saveClinical(name, data)) return;
+      showToast(note ? `Dente ${key} salvo.` : `Dente ${key} apagado.`);
+      draw();
+    };
+    body.querySelector('#tooth-save').addEventListener('click', save);
+    [nameField, noteField].forEach(f => f.addEventListener('keydown', e => { if (e.key === 'Enter') save(); }));
+  };
+  draw();
+};
