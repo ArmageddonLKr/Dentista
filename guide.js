@@ -62,6 +62,17 @@ const GUIDES = [
   ]],
 ];
 
+// Avisos que não são passo a passo, mas evitam susto
+const TIPS = [
+  ['O paciente faltou?', 'Cancele a consulta em Opções → Cancelar. Consulta que já passou sem cancelar aparece como "última visita".'],
+  ['Onde vejo quando atendi?', 'Na lista de Pacientes, na tela Atender e no Histórico. Toque em Finalizar para ficar registrado certo.'],
+  ['Dois pacientes com o mesmo nome', 'Ao marcar, o app avisa. Se for outra pessoa, toque em "É outra pessoa". Escreva sempre o nome completo.'],
+  ['Concluir uma consulta', 'Use o Atender: nele você escreve o que fez e o valor. Onde aparecer Concluir, ele abre a mesma tela.'],
+  ['Apaguei uma consulta', 'A ficha do paciente continua guardada, e ele continua na lista de Pacientes.'],
+  ['Faça a cópia toda semana', 'Prontuários, dentes, exames, anexos e orçamentos ficam só neste aparelho. Se ele quebrar ou o navegador for limpo, só a cópia recupera. A agenda sincroniza.'],
+  ['Receita e atestado', 'O app gera o PDF, mas não assina. Assine antes de entregar e confira o texto.'],
+];
+
 // ── A luz que aponta ──
 let tour = null;
 const visible = sel => sel && [...document.querySelectorAll(sel)].find(e => e.getClientRects().length);
@@ -125,6 +136,7 @@ function renderLearn() {
   wrap.innerHTML = `
     <div class="today-title hub-title">Aprender</div>
     <p class="learn-intro">Toque em <b>Me mostra</b>: o app acende o botão certo e você toca nele. Nada é salvo sozinho.</p>
+    <section class="hub-group"><h2>Bom saber</h2>${TIPS.map(([q, a]) => `<details class="learn-item tip"><summary>${q}</summary><p>${a}</p></details>`).join('')}</section>
     ${GUIDES.map(([g, items]) => `<section class="hub-group"><h2>${g}</h2>${items.map(([title, steps]) => `
       <details class="learn-item"><summary>${title}</summary>
         <ol>${steps.map(s => `<li>${esc(s.t)}</li>`).join('')}</ol>

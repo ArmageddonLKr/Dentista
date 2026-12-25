@@ -92,3 +92,4 @@ button, a, input, select, textarea, label { touch-action:manipulation; }
 .welcome-card .btn-secondary { background:transparent; color:#fff; border:1px solid #6b7ea8; }
 .welcome-card .btn-primary { background:#cfe0f5; color:#14213d; }
 .same-name { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:8px; font-size:13px; color:var(--tx2); }
+.learn-item.tip p { margin:0 0 14px; color:var(--tx2); font-size:14px; line-height:1.5; }
