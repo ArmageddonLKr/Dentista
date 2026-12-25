@@ -1,4 +1,4 @@
-const CACHE_NAME = 'av-agenda-v11';
+const CACHE_NAME = 'av-agenda-v12';
 // Relative URLs so the SW works whether hosted at the domain root or a subpath
 // (e.g. GitHub Pages: user.github.io/dentista/). They resolve against the SW scope.
 const ASSETS = [
@@ -8,6 +8,7 @@ const ASSETS = [
   './app.js',
   './finance.js',
   './clinical.js',
+  './extras.js',
   './design.css',
   './supabase-config.js',
   './manifest.json',
@@ -31,7 +32,7 @@ self.addEventListener('install', (e) => {
   e.waitUntil(
     caches.open(CACHE_NAME)
       // Cache individually so one missing asset doesn't abort the whole install.
-      .then((cache) => Promise.all(ASSETS.map((a) => cache.add(a).catch(() => {}))))
+      .then((cache) => Promise.all(ASSETS.map((a) => cache.add(new Request(a, { cache: 'reload' })).catch(() => {}))))
   );
   self.skipWaiting();
 });

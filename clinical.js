@@ -10,7 +10,7 @@ function loadClinical() {
 }
 function getClinical(name) {
   const c = loadClinical()[name.toLowerCase()] || {};
-  return { name, procedures: c.procedures || [], exams: c.exams || [], prescriptions: c.prescriptions || [] };
+  return { name, procedures: c.procedures || [], exams: c.exams || [], prescriptions: c.prescriptions || [], teeth: c.teeth || {} };
 }
 function saveClinical(name, data) {
   const all = loadClinical();

@@ -614,7 +614,8 @@ function renderView() {
     prices:renderPriceTableView, finance:renderFinance,
   };
   (renders[state.view]||renderToday)(wrap);
-  if (state.view==='today') paintDayExams(wrap);
+  if (state.view==='today') { paintDayExams(wrap); paintBackupReminder(wrap); }
+  if (state.view==='settings') paintPinSettings(wrap);
   paintSyncBanner();
   updatePendingCount();
 }
@@ -1748,6 +1749,7 @@ function renderPatientModal(name) {
       <button class="pat-tab${state.patientTab==='procedures'?' active':''}" data-tab="procedures">Procedimentos</button>
       <button class="pat-tab${state.patientTab==='exams'?' active':''}" data-tab="exams">Exames</button>
       <button class="pat-tab${state.patientTab==='rx'?' active':''}" data-tab="rx">Receita</button>
+      <button class="pat-tab${state.patientTab==='teeth'?' active':''}" data-tab="teeth">Dentes</button>
     </div>
     <div id="pat-tab-body"></div>
   `;
@@ -1765,6 +1767,7 @@ function renderPatientModal(name) {
   else if (state.patientTab==='procedures') renderProceduresTab(body, name);
   else if (state.patientTab==='exams') renderExamsTab(body, name);
   else if (state.patientTab==='rx') renderPrescriptionTab(body, name);
+  else if (state.patientTab==='teeth') renderTeethTab(body, name);
   else renderPatientHistoryTab(body, name, history, phone);
   sheet.querySelector('.pat-tab.active')?.scrollIntoView({block:'nearest', inline:'nearest'});
 }
@@ -1991,7 +1994,7 @@ async function exportData() {
   URL.revokeObjectURL(url);
   localStorage.setItem(LAST_EXPORT_KEY, Date.now().toString());
   showToast('Dados exportados!');
-  renderSettings();
+  renderView();
 }
 // Junta prontuários, orçamentos e preços: em conflito, vale o mais recente.
 function importExtras(parsed) {
@@ -2410,24 +2413,6 @@ document.addEventListener('DOMContentLoaded', ()=>{
     if (state.notificationsEnabled) scheduleNotifications();
   });
 
-  // Check notifications
-  if('serviceWorker' in navigator) {
-    // Relative path so the SW registers correctly even when hosted on a subpath
-    // (e.g. GitHub Pages: user.github.io/dentista/).
-    navigator.serviceWorker.register('sw.js').then(reg=>{
-      console.log('SW registered');
-    }).catch(e=>console.log('SW error',e));
-
-    // Auto-reload when a NEW SW takes control (delivers updated files). Skip the
-    // very first install (no previous controller) to avoid a spurious reload.
-    const hadController = !!navigator.serviceWorker.controller;
-    let swRefreshing = false;
-    navigator.serviceWorker.addEventListener('controllerchange', ()=>{
-      if (swRefreshing || !hadController) return;
-      swRefreshing = true;
-      showToast('✨ Atualizando para nova versão...', 2500);
-      setTimeout(()=> window.location.reload(), 2600);
-    });
-  }
+  watchForUpdates();
 
 });

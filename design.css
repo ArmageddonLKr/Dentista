@@ -118,3 +118,43 @@ body { font-variant-numeric:tabular-nums; -webkit-tap-highlight-color:transparen
   #print-area footer { margin-top:auto; }
   #print-area .rx-sign { margin:22mm auto 0; width:75mm; border-top:1px solid #000; text-align:center; padding-top:2mm; font-size:10pt; }
 }
+
+/* Odontograma */
+.tooth-label { font-size:11px; font-weight:700; color:var(--tx3); text-transform:uppercase; margin:10px 0 4px; }
+.tooth-row { display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); gap:4px; }
+.tooth { min-height:42px; border:1px solid var(--bdr); border-radius:8px 8px 14px 14px; background:var(--bg-inp); color:var(--tx1); font-size:12px; font-weight:700; }
+.tooth.sel { outline:2px solid var(--acc); outline-offset:1px; }
+.tooth.t-caries { background:#b3261e; color:#fff; }
+.tooth.t-treat { background:#f0a92e; color:#1b1200; }
+.tooth.t-filled { background:#1d6fb8; color:#fff; }
+.tooth.t-root { background:#7b4bc4; color:#fff; }
+.tooth.t-crown { background:#1f8a54; color:#fff; }
+.tooth.t-missing { background:transparent; border-style:dashed; opacity:.5; text-decoration:line-through; }
+#tooth-state { width:100%; }
+
+.backup-banner { width:100%; margin:0 0 var(--sp-md); }
+
+#lock { position:fixed; inset:0; z-index:3000; background:var(--bg-app); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:var(--sp-md); padding:var(--sp-lg); }
+#lock input, #lock .btn { width:min(260px,100%); text-align:center; }
+.lock-title { font-size:22px; font-weight:800; color:var(--tx1); }
+.lock-forgot { background:none; border:0; color:var(--tx2); text-decoration:underline; min-height:40px; }
+.pin-form { display:flex; flex-wrap:wrap; gap:var(--sp-sm); padding:var(--sp-md); }
+.pin-form input { flex:1; min-width:120px; }
+
+/* Telas muito estreitas */
+@media (max-width:360px){
+  .nav-btn { font-size:9px; letter-spacing:-.2px; }
+  .bottom-nav { margin-inline:6px; padding:4px; }
+  .view-wrap { padding-inline:12px; }
+  .tooth-row { gap:2px; }
+}
+
+/* Semana cabe em qualquer largura */
+.week-grid { grid-template-columns:repeat(7,minmax(0,1fr)); }
+.week-col { min-width:0; }
+
+.pat-history-stats { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.detail-cell { min-width:0; overflow:hidden; }
+@media (max-width:360px){ .detail-cell { padding-inline:6px; } .detail-cell-lbl { font-size:9px; letter-spacing:0; } }
+
+.nb-name, .nb-meta, .nb-label { padding-right:104px; overflow-wrap:anywhere; }
