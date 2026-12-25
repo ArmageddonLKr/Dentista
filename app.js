@@ -1188,12 +1188,12 @@ function renderPriceTableView(wrap) {
 
   wrap.innerHTML = `
     <div class="sec-hdr" style="margin-bottom:var(--sp-md)">
-      <span class="today-title" style="font-size:20px">Tabela de Preços</span>
+      <span class="today-title" style="font-size:20px">Meus preços</span>
       <span style="font-size:13px;color:var(--tx2)" id="price-table-count">${list.length} procedimento${list.length!==1?'s':''}</span>
     </div>
     <div class="data-local-notice">
       ${iconSVG('info')}
-      <span>Cadastre o valor de cada procedimento aqui. Depois, ao digitar o mesmo nome no orçamento de um paciente, o valor entra sozinho · salvo apenas neste aparelho.</span>
+      <span>Escreva cada procedimento com o nome que você usa e o valor fixo. Para mudar, é só tocar e digitar: salva sozinho. No orçamento do paciente, ele vira um botão de um toque · salvo apenas neste aparelho.</span>
     </div>
     <div class="set-card price-table-card" id="price-table-wrap"></div>
   `;
@@ -1403,8 +1403,8 @@ function renderSettingsPriceTable(container, onCountChange) {
           ? `<div style="text-align:center;color:var(--tx3);font-size:13px;padding:var(--sp-md)">Nenhum procedimento cadastrado</div>`
           : list.map(p=>`
             <div class="price-table-item" data-id="${p.id}">
-              <input type="text" class="pt-name" data-id="${p.id}" placeholder="Procedimento" value="${esc(p.name||'')}">
-              <input type="number" class="pt-price" data-id="${p.id}" placeholder="0,00" step="0.01" min="0" value="${p.price??''}">
+              <input type="text" class="pt-name" data-id="${p.id}" placeholder="Nome do procedimento, como você chama" aria-label="Nome do procedimento" value="${esc(p.name||'')}">
+              <input type="number" class="pt-price" data-id="${p.id}" placeholder="R$ 0,00" aria-label="Valor em reais" inputmode="decimal" step="0.01" min="0" value="${p.price??''}">
               <button class="budget-del-btn" data-del="${p.id}" title="Remover procedimento">${iconSVG('trash',15)}</button>
             </div>`).join('')
         }

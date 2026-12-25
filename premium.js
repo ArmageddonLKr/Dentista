@@ -235,3 +235,65 @@ syncFromCloud = async function (options) {
     localStorage.setItem('av_resgate', JSON.stringify([...kept, ...gone].slice(-500)));
   } catch {}
 };
+
+// ── MENU: tudo num lugar só, com a explicação escrita (no celular não existe "passar o mouse") ──
+const HUB = [
+  ['Dia a dia', [
+    ['today', 'calendar', 'Hoje', 'Quem você atende hoje', 'Abre a agenda do dia, com o botão Atender em cada paciente.'],
+    ['week', 'calendar-empty', 'Semana', 'A semana inteira', 'Mostra os atendimentos dia por dia, para se organizar.'],
+    ['month', 'grid', 'Calendário', 'O mês de uma vez', 'Toque em um dia para ver ou marcar consultas.'],
+  ]],
+  ['Pacientes', [
+    ['patients', 'users', 'Pacientes', 'Buscar e abrir a ficha', 'Procure pelo nome ou registro e veja exames, dentes e receitas.'],
+    ['records', 'file-text', 'Prontuário', 'Alergias e anotações', 'Lista quem tem alergia, medicação ou recado anotado.'],
+    ['history', 'clock', 'Histórico', 'O que já foi feito', 'Todos os atendimentos anteriores, de todos os pacientes.'],
+  ]],
+  ['Dinheiro', [
+    ['finance', 'dollar-sign', 'Financeiro', 'O que entrou e o que falta', 'Totais do mês e valores ainda a receber.'],
+    ['budgets', 'edit', 'Orçamentos', 'Valores por paciente', 'Monte e acompanhe o orçamento de cada um.'],
+    ['prices', 'tag', 'Meus preços', 'Um valor para cada procedimento', 'Cadastre uma vez e lance no orçamento com um toque.'],
+  ]],
+  ['Aplicativo', [
+    ['settings', 'settings', 'Configurações', 'Tema, avisos e cópia', 'Troque a cor, o tamanho da letra e faça a cópia de segurança.'],
+  ]],
+];
+const BIG_KEY = 'av_bigtext';
+const applyBig = () => document.documentElement.classList.toggle('big-text', localStorage.getItem(BIG_KEY) === '1');
+applyBig();
+
+renderMore = function (wrap) {
+  let i = 0;
+  wrap.innerHTML = `
+    <div class="today-title hub-title">Menu</div>
+    <button type="button" class="hub-size" aria-pressed="${localStorage.getItem(BIG_KEY) === '1'}"><b>A+</b> Letra maior</button>
+    ${HUB.map(([group, items]) => `<section class="hub-group"><h2>${group}</h2><div class="hub-grid">
+      ${items.map(([view, icon, name, short, tip]) => `<button type="button" class="hub-card" data-go="${view}" style="--i:${i++}">
+        <span class="hub-ico">${iconSVG(icon, 22)}</span><span class="hub-name">${name}</span>
+        <span class="hub-short">${short}</span><span class="hub-tip">${tip}</span></button>`).join('')}
+    </div></section>`).join('')}`;
+  wrap.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => switchView(b.dataset.go)));
+  wrap.querySelector('.hub-size').addEventListener('click', e => {
+    localStorage.setItem(BIG_KEY, localStorage.getItem(BIG_KEY) === '1' ? '0' : '1');
+    applyBig();
+    e.currentTarget.setAttribute('aria-pressed', localStorage.getItem(BIG_KEY) === '1');
+  });
+};
+
+document.getElementById('btn-find')?.addEventListener('click', () => {
+  switchView('patients');
+  setTimeout(() => document.getElementById('pat-search-inp')?.focus(), 350);
+});
+
+// ── Card da consulta: Atender à vista, o resto em "Opções" ──
+const cardsBeforeOptions = bindApptCards;
+bindApptCards = function (wrap) {
+  cardsBeforeOptions(wrap);
+  wrap.querySelectorAll('.appt-card .ac-actions').forEach(actions => {
+    if (actions.querySelector('.ac-more')) return;
+    actions.insertAdjacentHTML('beforeend', '<button type="button" class="ac-btn ac-more" aria-expanded="false">⋯ Opções</button>');
+    actions.lastElementChild.addEventListener('click', e => {
+      e.stopPropagation();
+      e.currentTarget.setAttribute('aria-expanded', actions.classList.toggle('open'));
+    });
+  });
+};
