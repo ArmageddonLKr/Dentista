@@ -2,6 +2,8 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob: https://reaxzmbmdsmdztmhnckk.supabase.co wss://reaxzmbmdsmdztmhnckk.supabase.co; object-src 'none'; frame-src blob:; base-uri 'self'; form-action 'self'">
+  <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#2D4464" id="theme-meta-color">
   <meta name="description" content="Agenda Profissional — Anderson Vale, Cirurgião-Dentista, CRO-PI 006903">
@@ -16,10 +18,11 @@
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="design.css">
   <link rel="stylesheet" href="polish.css">
+  <link rel="stylesheet" href="themes.css">
   <!-- defer: these must not block parsing/first paint (splash screen included) while the
        CDN script downloads. `defer` still guarantees this order, and that all three run
        before DOMContentLoaded — same as before, just non-blocking. -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js" defer></script>
+  <script src="vendor/supabase-js.js" defer></script>
   <script src="supabase-config.js" defer></script>
 
   <!-- Critical CSS: inline so splash renders correctly even with old SW cache -->

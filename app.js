@@ -554,7 +554,7 @@ function applyTheme(t) {
   state.theme = t;
   document.body.className = `theme-${t}`;
   // All headers are navy (#2D4464) — only dark theme has black header
-  const themeColors = {navy:'#2D4464',light:'#2D4464',blue:'#2D4464',dark:'#0A0A0A',white:'#2D4464'};
+  const themeColors = {navy:'#14213a',light:'#1d3b6b',blue:'#0d3b57',dark:'#0d0f12',white:'#0c4a4e'};
   document.querySelector('meta[name="theme-color"]').content = themeColors[t];
   // Icon on navy/dark/blue headers: use white cone; on any header use the appropriate variant
   const icon = document.querySelector('.hdr-logo-icon');

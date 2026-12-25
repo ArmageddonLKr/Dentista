@@ -145,3 +145,101 @@ document.addEventListener('touchend', e => {
 }, { passive: true });
 
 document.addEventListener('DOMContentLoaded', () => { setTimeout(() => { moveNavPill(); paintBell(); }, 600); });
+
+// Trocar o dia arrastando para o lado
+(() => {
+  let x, y;
+  document.addEventListener('touchstart', e => {
+    x = null;
+    if (state.currentView !== 'today' || !e.target.closest('.main-content') || e.target.closest('input,select,textarea,button,.week-bar')) return;
+    x = e.touches[0].clientX; y = e.touches[0].clientY;
+  }, { passive: true });
+  document.addEventListener('touchend', e => {
+    if (x == null) return;
+    const dx = e.changedTouches[0].clientX - x, dy = e.changedTouches[0].clientY - y;
+    if (Math.abs(dx) > 80 && Math.abs(dx) > Math.abs(dy) * 2) document.getElementById(dx < 0 ? 'next-day' : 'prev-day')?.click();
+  }, { passive: true });
+})();
+
+// Campo obrigatório vazio ou inválido treme
+document.addEventListener('invalid', e => {
+  const el = e.target;
+  el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake');
+  setTimeout(() => el.classList.remove('shake'), 400);
+}, true);
+
+// Tema novo se espalha a partir do toque
+const plainTheme = applyTheme;
+let tapAt = null;
+document.addEventListener('pointerdown', e => { tapAt = e.target.closest('.theme-opt') ? [e.clientX, e.clientY] : null; }, true);
+applyTheme = function (t) {
+  if (!tapAt || !document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return plainTheme(t);
+  const root = document.documentElement;
+  root.style.setProperty('--sx', tapAt[0] + 'px'); root.style.setProperty('--sy', tapAt[1] + 'px');
+  root.classList.add('spread');
+  const v = document.startViewTransition(() => plainTheme(t));
+  v.ready.catch(() => {});
+  v.finished.catch(() => {}).finally(() => root.classList.remove('spread'));
+};
+
+// Sincroniza sozinho: ao voltar ao app, ao voltar a internet e a cada 2 minutos
+function autoSync() {
+  if (document.hidden || !navigator.onLine) return;
+  if (document.getElementById('modal-ovl')?.classList.contains('vis') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return;
+  syncFromCloud({ silent: true });
+}
+document.addEventListener('visibilitychange', autoSync);
+addEventListener('online', autoSync);
+setInterval(autoSync, 120000);
+
+// Não perder o que foi digitado e não salvo
+(() => {
+  const DRAFT = 'av_draft_appt';
+  const SAVE = '#modal-save-btn, #rec-save, #budget-add, #proc-add, #exam-add, #rx-print, #tooth-save';
+  const sheet = document.getElementById('modal-sheet');
+  let dirty = false;
+
+  const keep = e => {
+    if (e.target.type === 'file') return;
+    dirty = true;
+    if (state.modalType !== 'add') return;
+    const draft = {};
+    sheet.querySelectorAll('[id^="f-"]').forEach(f => { draft[f.id] = f.value; });
+    localStorage.setItem(DRAFT, JSON.stringify(draft));
+  };
+  sheet.addEventListener('input', keep);
+  sheet.addEventListener('change', keep);
+  sheet.addEventListener('click', e => { if (e.target.closest(SAVE)) dirty = false; }, true);
+
+  const plainSave = saveAppt;
+  saveAppt = function (data) {
+    if (state.modalType === 'add') localStorage.removeItem(DRAFT);
+    return plainSave(data);
+  };
+
+  const plainClose = closeModal;
+  closeModal = function () {
+    // O rascunho do agendamento novo fica guardado; o resto pede confirmação
+    if (dirty && state.modalType !== 'add' && !confirm('Sair sem salvar o que você digitou?')) return;
+    dirty = false;
+    return plainClose();
+  };
+
+  // Trocar de aba da ficha também apaga o que não foi salvo
+  sheet.addEventListener('click', e => {
+    if (!dirty || !e.target.closest('.pat-tab')) return;
+    if (confirm('Trocar de aba sem salvar o que você digitou?')) dirty = false;
+    else { e.stopImmediatePropagation(); e.preventDefault(); }
+  }, true);
+
+  const plainOpen = openModal;
+  openModal = function (type, data = {}) {
+    dirty = false;
+    plainOpen(type, data);
+    if (type !== 'add' || data.patientName) return;
+    const draft = JSON.parse(localStorage.getItem(DRAFT) || 'null');
+    if (!draft?.['f-patient']) return;
+    Object.entries(draft).forEach(([id, value]) => { const f = sheet.querySelector('#' + id); if (f) f.value = value; });
+    showToast('Recuperei o agendamento que ficou sem salvar.');
+  };
+})();

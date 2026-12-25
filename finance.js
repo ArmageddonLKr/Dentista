@@ -155,5 +155,5 @@ function cardExtras(a) {
 function whatsappButton(a) {
   if (!a.patientPhone || (a.status !== 'scheduled' && a.status !== 'confirmed')) return '';
   const text = `Olá, ${a.patientName}! Confirmando sua consulta em ${fmtDate(a.date)} às ${a.startTime}. Podemos confirmar?`;
-  return `<a class="ac-btn wa" target="_blank" rel="noopener" href="${esc(waLink(a.patientPhone, text))}" onclick="event.stopPropagation()">WhatsApp</a>`;
+  return `<a class="ac-btn wa" target="_blank" rel="noopener" href="${esc(waLink(a.patientPhone, text))}">WhatsApp</a>`;
 }
