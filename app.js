@@ -594,7 +594,7 @@ function showToast(msg, duration=2500) {
 // The mobile bottom nav has no room for Histórico/Prontuário/Orçamento as
 // direct tabs, so they live behind a "Mais" entry there; the desktop sidebar
 // has room and lists them directly. Either way they're views like any other.
-const MORE_VIEWS = ['history','records','budgets','prices'];
+const MORE_VIEWS = ['history','records','budgets','prices','settings'];
 function switchView(v) {
   state.view = v;
   // nav
@@ -611,7 +611,7 @@ function renderView() {
   const renders = {
     today:renderToday, week:renderWeek, month:renderMonth, patients:renderPatients, settings:renderSettings,
     more:renderMore, history:renderHistory, records:renderRecordsList, budgets:renderBudgetsList,
-    prices:renderPriceTableView,
+    prices:renderPriceTableView, finance:renderFinance,
   };
   (renders[state.view]||renderToday)(wrap);
   paintSyncBanner();
@@ -790,13 +790,15 @@ function buildApptCard(a, idx=0) {
       ${a.patientPhone?`<span class="ac-meta-item">${iconSVG('phone',13)} ${esc(a.patientPhone)}</span>`:''}
     </div>
     ${a.notes?`<div style="margin-top:5px;font-size:12px;color:var(--tx3);font-style:italic">${esc(a.notes)}</div>`:''}
+    ${cardExtras(a)}
     <div class="ac-actions">
+      ${whatsappButton(a)}
       <button class="ac-btn" data-action="detail" data-id="${a.id}">${iconSVG('eye',13)} Ver</button>
       <button class="ac-btn" data-action="edit" data-id="${a.id}">${iconSVG('edit',13)} Editar</button>
       ${a.status==='scheduled'?`<button class="ac-btn ok" data-action="confirm" data-id="${a.id}">${iconSVG('check',13)} Confirmar</button>`:''}
       ${(a.status==='scheduled'||a.status==='confirmed')?`<button class="ac-btn done" data-action="complete" data-id="${a.id}">${iconSVG('check-circle',13)} Concluir</button>`:''}
       ${a.patientPhone?`<button class="ac-btn" data-action="call" data-id="${a.id}">${iconSVG('phone',13)} Ligar</button>`:''}
-      <button class="ac-btn bad" data-action="cancel" data-id="${a.id}">${iconSVG('x',13)} Cancelar</button>
+      ${(a.status==='scheduled'||a.status==='confirmed')?`<button class="ac-btn bad" data-action="cancel" data-id="${a.id}">${iconSVG('x',13)} Cancelar</button>`:''}
     </div>
   </div>`;
 }
@@ -809,13 +811,13 @@ function bindApptCards(wrap) {
       if (action==='detail') openModal('detail',{id});
       else if (action==='edit') openModal('edit',{id});
       else if (action==='confirm') { updateStatus(id,'confirmed'); renderView(); showToast('Consulta confirmada!'); }
-      else if (action==='complete') { updateStatus(id,'completed'); renderView(); showToast('Consulta concluída!'); }
+      else if (action==='complete') { updateStatus(id,'completed'); renderView(); celebrate(); showToast('Consulta concluída!'); }
       else if (action==='cancel') { if(confirm('Cancelar este agendamento?')){ updateStatus(id,'cancelled'); renderView(); showToast('Agendamento cancelado.'); } }
       else if (action==='call') { const a=getApptById(id); if(a?.patientPhone) window.open(`tel:${a.patientPhone}`); }
     });
   });
   wrap.querySelectorAll('.appt-card').forEach(card=>{
-    card.addEventListener('click', ()=>openModal('detail',{id:card.dataset.id}));
+    card.addEventListener('click', e=>{ if(!e.target.closest('a')) openModal('detail',{id:card.dataset.id}); });
   });
 }
 
@@ -972,7 +974,8 @@ function renderPatients(wrap) {
             <div class="pat-avatar" style="background:${avatarColor(p.name)}">${esc(getInitials(p.name))}</div>
             <div class="pat-info">
               <div class="pat-name">${esc(p.name)}</div>
-              <div class="pat-meta">${p.count} atendimento${p.count!==1?'s':''} · Último: ${fmtDateShort(p.last)}</div>
+              <div class="pat-meta">${p.count} atendimento${p.count!==1?'s':''} </div>
+              <div class="pat-meta">${visitSummary(p.name)}</div>
             </div>
             <div class="pat-acts">
               ${p.phone?`<button class="pat-act-btn" data-phone="${esc(p.phone)}" title="Ligar">${iconSVG('phone')}</button>`:''}
@@ -1007,6 +1010,14 @@ function renderMore(wrap) {
   wrap.innerHTML = `
     <div class="today-title" style="font-size:20px;margin-bottom:var(--sp-lg)">Mais</div>
     <div class="more-list">
+      <button class="more-item" data-view="settings">
+        <div class="set-icon">${iconSVG('settings')}</div>
+        <div class="more-item-txt">
+          <div class="set-lbl">Configurações</div>
+          <div class="set-sub">Tema, lembretes, backup e sincronização</div>
+        </div>
+        ${iconSVG('chevron-right',18)}
+      </button>
       <button class="more-item" data-view="history">
         <div class="set-icon">${iconSVG('clock')}</div>
         <div class="more-item-txt">
@@ -1834,7 +1845,7 @@ function renderPatientBudgetTab(body, name) {
 
   function updateTotals() {
     const totalAll = items.reduce((s,i)=>s+(parseFloat(i.value)||0),0);
-    const totalApproved = items.filter(i=>i.status==='approved').reduce((s,i)=>s+(parseFloat(i.value)||0),0);
+    const totalApproved = items.filter(i=>i.status==='approved'||i.status==='paid').reduce((s,i)=>s+(parseFloat(i.value)||0),0);
     const elAll = body.querySelector('#budget-total-all');
     const elApproved = body.querySelector('#budget-total-approved');
     if (elAll) elAll.textContent = fmtCurrency(totalAll);
@@ -1849,7 +1860,7 @@ function renderPatientBudgetTab(body, name) {
       body.querySelector('.budget-item:last-child .budget-desc')?.focus();
     });
     body.querySelectorAll('.budget-del-btn').forEach(b=>{
-      b.addEventListener('click',()=>{
+      holdToDelete(b,()=>{
         const idx = items.findIndex(i=>i.id===b.dataset.del);
         if (idx>-1) items.splice(idx,1);
         persist();
@@ -1889,14 +1900,18 @@ function renderPatientBudgetTab(body, name) {
     body.querySelectorAll('.budget-status').forEach(sel=>{
       sel.addEventListener('change',()=>{
         const it = items.find(i=>i.id===sel.dataset.id);
-        if (it) { it.status = sel.value; persist(); updateTotals(); }
+        if (it) {
+          it.status = sel.value;
+          if (sel.value==='paid') it.paidAt = it.paidAt || today(); else delete it.paidAt;
+          persist(); updateTotals();
+        }
       });
     });
   }
 
   function draw() {
     const totalAll = items.reduce((s,i)=>s+(parseFloat(i.value)||0),0);
-    const totalApproved = items.filter(i=>i.status==='approved').reduce((s,i)=>s+(parseFloat(i.value)||0),0);
+    const totalApproved = items.filter(i=>i.status==='approved'||i.status==='paid').reduce((s,i)=>s+(parseFloat(i.value)||0),0);
     const priceTable = loadPriceTable().filter(p=>p.name);
     body.innerHTML = `
       <div class="modal-body">
@@ -1915,6 +1930,7 @@ function renderPatientBudgetTab(body, name) {
                   <select class="budget-status" data-id="${it.id}">
                     <option value="pending"${(it.status==='pending'||!it.status)?' selected':''}>Pendente</option>
                     <option value="approved"${it.status==='approved'?' selected':''}>Aprovado</option>
+                    <option value="paid"${it.status==='paid'?' selected':''}>Pago</option>
                     <option value="rejected"${it.status==='rejected'?' selected':''}>Recusado</option>
                   </select>
                   <button class="budget-del-btn" data-del="${it.id}" title="Remover item">${iconSVG('trash',15)}</button>
