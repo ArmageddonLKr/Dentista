@@ -76,7 +76,7 @@ function paintDayHero(wrap) {
   const done = list.filter(a => a.status === 'completed').length;
   const h = new Date().getHours();
   const hello = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
-  const text = !list.length ? 'Agenda livre hoje.' : done === list.length ? 'Todos os atendimentos concluídos.'
+  const text = !list.length ? 'Agenda livre hoje.' : done === list.length ? `Dia concluído! ${done} atendimento${done > 1 ? 's' : ''} feito${done > 1 ? 's' : ''}. Bom descanso.`
     : `Faltam ${list.length - done} de ${list.length} atendimentos.`;
   wrap.querySelector('.today-topbar')?.insertAdjacentHTML('afterend', `
     <div class="day-hero">
@@ -195,7 +195,7 @@ setInterval(autoSync, 120000);
 // Não perder o que foi digitado e não salvo
 (() => {
   const DRAFT = 'av_draft_appt';
-  const SAVE = '#modal-save-btn, #rec-save, #budget-add, #proc-add, #exam-add, #rx-print, #tooth-save, #doc-atestado, #doc-tcle';
+  const SAVE = '#modal-save-btn, #rec-save, #budget-add, #proc-add, #exam-add, #rx-print, #tooth-save, #doc-atestado, #doc-tcle, #att-keep, #att-done';
   const sheet = document.getElementById('modal-sheet');
   let dirty = false;
 
