@@ -1,4 +1,4 @@
-const CACHE_NAME = 'av-agenda-v10';
+const CACHE_NAME = 'av-agenda-v11';
 // Relative URLs so the SW works whether hosted at the domain root or a subpath
 // (e.g. GitHub Pages: user.github.io/dentista/). They resolve against the SW scope.
 const ASSETS = [
@@ -7,6 +7,7 @@ const ASSETS = [
   './style.css',
   './app.js',
   './finance.js',
+  './clinical.js',
   './design.css',
   './supabase-config.js',
   './manifest.json',

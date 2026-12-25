@@ -614,6 +614,7 @@ function renderView() {
     prices:renderPriceTableView, finance:renderFinance,
   };
   (renders[state.view]||renderToday)(wrap);
+  if (state.view==='today') paintDayExams(wrap);
   paintSyncBanner();
   updatePendingCount();
 }
@@ -856,7 +857,11 @@ function renderWeek(wrap) {
     </div>
 
     <div class="divider"></div>
-    <div id="week-day-detail"></div>
+    <div id="week-day-detail">${days.map(d=>{
+      const list = apptsByDate(dateKey(d)).filter(a=>a.status!=='cancelled');
+      return list.length ? `<div class="week-list-day">${DAYS_PT[d.getDay()]}, ${d.getDate()}</div>${list.map(a=>`
+        <div class="fin-row week-item" data-id="${a.id}"><div class="fin-info"><div class="fin-name">${esc(a.patientName)}</div><div class="fin-desc">${esc(a.procedure||'')}</div></div><div class="fin-value">${esc(a.startTime)}</div></div>`).join('')}` : '';
+    }).join('') || '<div class="fin-empty">Semana livre.</div>'}</div>
   `;
 
   wrap.querySelector('#prev-week').addEventListener('click',()=>{state.currentWeek=addWeeks(state.currentWeek,-1);renderView();});
@@ -870,6 +875,7 @@ function renderWeek(wrap) {
       switchView('today');
     });
   });
+  wrap.querySelectorAll('.week-item').forEach(c=>c.addEventListener('click',()=>openModal('detail',{id:c.dataset.id})));
   wrap.querySelectorAll('.wchip[data-id]').forEach(c=>{
     c.addEventListener('click',e=>{e.stopPropagation();openModal('detail',{id:c.dataset.id});});
   });
@@ -1137,7 +1143,7 @@ function renderBudgetsList(wrap) {
     (b.items||[]).forEach(it=>{
       const v = parseFloat(it.value)||0;
       sumAll += v;
-      if (it.status==='approved') sumApproved += v;
+      if (it.status==='approved'||it.status==='paid') sumApproved += v;
     });
   });
 
@@ -1165,7 +1171,7 @@ function renderBudgetsList(wrap) {
               <div class="pat-avatar" style="background:${avatarColor(p.name)}">${esc(getInitials(p.name))}</div>
               <div class="pat-info">
                 <div class="pat-name">${esc(p.name)}</div>
-                <div class="pat-meta">${b?.items?.length ? `${b.items.length} item${b.items.length!==1?'s':''} · ${fmtCurrency(total)}` : 'Sem orçamento ainda'}</div>
+                <div class="pat-meta">${b?.items?.length ? `${b.items.length} ${b.items.length!==1?'itens':'item'} · ${fmtCurrency(total)}` : 'Sem orçamento ainda'}</div>
               </div>
             </div>`;
           }).join('')
@@ -1739,6 +1745,9 @@ function renderPatientModal(name) {
       <button class="pat-tab${state.patientTab==='history'?' active':''}" data-tab="history">Histórico</button>
       <button class="pat-tab${state.patientTab==='record'?' active':''}" data-tab="record">Prontuário</button>
       <button class="pat-tab${state.patientTab==='budget'?' active':''}" data-tab="budget">Orçamento</button>
+      <button class="pat-tab${state.patientTab==='procedures'?' active':''}" data-tab="procedures">Procedimentos</button>
+      <button class="pat-tab${state.patientTab==='exams'?' active':''}" data-tab="exams">Exames</button>
+      <button class="pat-tab${state.patientTab==='rx'?' active':''}" data-tab="rx">Receita</button>
     </div>
     <div id="pat-tab-body"></div>
   `;
@@ -1753,7 +1762,11 @@ function renderPatientModal(name) {
   const body = sheet.querySelector('#pat-tab-body');
   if (state.patientTab==='record') renderPatientRecordTab(body, name);
   else if (state.patientTab==='budget') renderPatientBudgetTab(body, name);
+  else if (state.patientTab==='procedures') renderProceduresTab(body, name);
+  else if (state.patientTab==='exams') renderExamsTab(body, name);
+  else if (state.patientTab==='rx') renderPrescriptionTab(body, name);
   else renderPatientHistoryTab(body, name, history, phone);
+  sheet.querySelector('.pat-tab.active')?.scrollIntoView({block:'nearest', inline:'nearest'});
 }
 
 function renderPatientHistoryTab(body, name, history, phone) {
@@ -1960,8 +1973,11 @@ function lastExportLabel() {
   if (days === 1) return 'Último backup: ontem';
   return `Último backup: há ${days} dias`;
 }
-function exportData() {
+async function exportData() {
+  let files = [];
+  try { files = await exportFiles(); } catch { showToast('Os anexos ficaram de fora do backup.', 4000); }
   const data = {
+    clinical:loadClinical(), files,
     appointments:state.appointments,
     patientRecords:loadPatientRecords(),
     patientBudgets:loadPatientBudgets(),
@@ -1989,6 +2005,8 @@ function importExtras(parsed) {
   };
   merge(RECORDS_KEY, loadPatientRecords(), parsed.patientRecords);
   merge(BUDGETS_KEY, loadPatientBudgets(), parsed.patientBudgets);
+  merge(CLINICAL_KEY, loadClinical(), parsed.clinical);
+  importFiles(parsed.files).catch(()=>showToast('Não foi possível restaurar os anexos.', 4000));
   if (Array.isArray(parsed.priceTable)) {
     const list = loadPriceTable();
     parsed.priceTable.forEach(p => { if (p?.name && !findPriceTableEntry(p.name)) list.push(p); });
@@ -2103,6 +2121,14 @@ async function cloudSignIn(email, password) {
   await connectCloud();
   return true;
 }
+function paintDayExams(wrap) {
+  const list = examsOfDay(state.selectedDate);
+  if (!list.length) return;
+  wrap.querySelector('.today-topbar')?.insertAdjacentHTML('afterend', `<div class="day-exams">${list.map(e=>`
+    <div class="fin-row" data-exam-of="${esc(e.patient)}"><div class="fin-info"><div class="fin-name">Exame: ${esc(e.name)}</div><div class="fin-desc">${esc(e.patient)}</div></div><div class="fin-value">${esc(e.time||'')}</div></div>`).join('')}</div>`);
+  wrap.querySelectorAll('[data-exam-of]').forEach(r=>r.addEventListener('click',()=>openModal('patient',{name:r.dataset.examOf, tab:'exams'})));
+}
+
 // renderView() redesenha a área principal, por isso o aviso é recolocado a cada tela.
 function showSyncBanner() {
   state.needsLogin = true;

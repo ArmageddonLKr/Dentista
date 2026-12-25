@@ -93,3 +93,28 @@ body { font-variant-numeric:tabular-nums; -webkit-tap-highlight-color:transparen
 .pat-avatar { flex-shrink:0; }
 .ac-actions { gap:6px; }
 .ac-actions .ac-btn { padding-inline:11px; }
+
+/* Abas do paciente rolam de lado */
+.pat-tabs { overflow-x:auto; scrollbar-width:none; }
+.pat-tab { flex:0 0 auto; padding-inline:10px; }
+.proc-value { flex:1; min-width:0; min-height:40px; }
+.exam-row { margin-top:var(--sp-sm); }
+.file-name { overflow-wrap:anywhere; }
+.form-row > .form-group { min-width:0; }
+
+.day-exams { margin-bottom:var(--sp-md); }
+.week-list-day { font-size:12px; font-weight:700; color:var(--tx3); text-transform:uppercase; letter-spacing:.6px; margin:var(--sp-md) 0 6px; }
+
+/* Receita no papel */
+#print-area { display:none; }
+@media print {
+  html, body { background:#fff!important; transition:none!important; }
+  body > *:not(#print-area) { display:none!important; }
+  #print-area { display:flex!important; flex-direction:column; min-height:90vh; color:#000; font-size:13pt; padding:0 8mm; }
+  #print-area h1 { font-size:20pt; }
+  #print-area header { border-bottom:2px solid #2D4464; padding-bottom:4mm; margin-bottom:8mm; }
+  #print-area h2 { font-size:15pt; margin-bottom:6mm; text-align:center; }
+  #print-area .rx-text { white-space:pre-wrap; margin-top:8mm; line-height:1.7; }
+  #print-area footer { margin-top:auto; }
+  #print-area .rx-sign { margin:22mm auto 0; width:75mm; border-top:1px solid #000; text-align:center; padding-top:2mm; font-size:10pt; }
+}
