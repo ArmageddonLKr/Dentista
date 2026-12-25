@@ -614,6 +614,7 @@ function renderView() {
     prices:renderPriceTableView,
   };
   (renders[state.view]||renderToday)(wrap);
+  paintSyncBanner();
   updatePendingCount();
 }
 function renderHeader() {
@@ -2072,6 +2073,7 @@ async function connectCloud() {
   const user = await cloudCurrentUser();
   if (!user) return;
   state.userEmail = user.email;
+  state.needsLogin = false;
   document.getElementById('sync-banner')?.remove();
   await withTimeout(syncFromCloud(), 8000);
   subscribeRealtime(user.id);
@@ -2085,9 +2087,14 @@ async function cloudSignIn(email, password) {
   await connectCloud();
   return true;
 }
+// renderView() redesenha a área principal, por isso o aviso é recolocado a cada tela.
 function showSyncBanner() {
+  state.needsLogin = true;
+  paintSyncBanner();
+}
+function paintSyncBanner() {
   const main = document.getElementById('main-content');
-  if (!main || document.getElementById('sync-banner')) return;
+  if (!main || !state.needsLogin || state.view === 'settings' || document.getElementById('sync-banner')) return;
   const b = document.createElement('button');
   b.id = 'sync-banner';
   b.type = 'button';
