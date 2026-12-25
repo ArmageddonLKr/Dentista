@@ -956,7 +956,7 @@ function renderMonthDayList(dateStr, container) {
 function renderPatients(wrap) {
   const q = state.searchQuery.toLowerCase();
   let patients = uniquePatients();
-  if (q) patients = patients.filter(p=>p.name.toLowerCase().includes(q));
+  if (q) patients = patients.filter(p=>matchPatient(p.name, q));
 
   wrap.innerHTML = `
     <div class="sec-hdr" style="margin-bottom:var(--sp-md)">
@@ -1089,7 +1089,7 @@ function renderRecordsList(wrap) {
   const q = (state.recordsQuery||'').toLowerCase();
   const records = loadPatientRecords();
   let patients = uniquePatients();
-  if (q) patients = patients.filter(p=>p.name.toLowerCase().includes(q));
+  if (q) patients = patients.filter(p=>matchPatient(p.name, q));
 
   wrap.innerHTML = `
     <div class="sec-hdr" style="margin-bottom:var(--sp-md)">
@@ -1131,7 +1131,7 @@ function renderBudgetsList(wrap) {
   const q = (state.budgetsQuery||'').toLowerCase();
   const budgets = loadPatientBudgets();
   let patients = uniquePatients();
-  if (q) patients = patients.filter(p=>p.name.toLowerCase().includes(q));
+  if (q) patients = patients.filter(p=>matchPatient(p.name, q));
 
   let sumAll = 0, sumApproved = 0;
   Object.values(budgets).forEach(b=>{
@@ -1750,6 +1750,8 @@ function renderPatientModal(name) {
       <button class="pat-tab${state.patientTab==='exams'?' active':''}" data-tab="exams">Exames</button>
       <button class="pat-tab${state.patientTab==='rx'?' active':''}" data-tab="rx">Receita</button>
       <button class="pat-tab${state.patientTab==='teeth'?' active':''}" data-tab="teeth">Dentes</button>
+      <button class="pat-tab${state.patientTab==='plan'?' active':''}" data-tab="plan">Plano</button>
+      <button class="pat-tab${state.patientTab==='docs'?' active':''}" data-tab="docs">Documentos</button>
     </div>
     <div id="pat-tab-body"></div>
   `;
@@ -1768,6 +1770,8 @@ function renderPatientModal(name) {
   else if (state.patientTab==='exams') renderExamsTab(body, name);
   else if (state.patientTab==='rx') renderPrescriptionTab(body, name);
   else if (state.patientTab==='teeth') renderTeethTab(body, name);
+  else if (state.patientTab==='plan') renderPlanTab(body, name);
+  else if (state.patientTab==='docs') renderDocsTab(body, name);
   else renderPatientHistoryTab(body, name, history, phone);
   sheet.querySelector('.pat-tab.active')?.scrollIntoView({block:'nearest', inline:'nearest'});
 }

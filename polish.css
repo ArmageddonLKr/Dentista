@@ -73,3 +73,8 @@ input:focus, select:focus, textarea:focus { box-shadow:0 0 0 3px color-mix(in sr
 
 .hdr-logo-icon { width:44px; height:44px; }
 .summary-banner, .stats-grid { margin-top:var(--sp-md); }
+.anam { display:grid; grid-template-columns:repeat(auto-fill,minmax(145px,1fr)); gap:6px; }
+.anam label { display:flex; align-items:center; gap:8px; min-height:40px; margin:0; padding:0 10px; border:1px solid var(--bdr); border-radius:10px; background:var(--bg-inp); }
+.anam input { width:18px; height:18px; padding:0; flex-shrink:0; accent-color:var(--acc); }
+.anam label:has(:checked) { border-color:var(--s-cancelled); color:var(--tx1); }
+.anam-quick { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }

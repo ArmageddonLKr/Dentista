@@ -195,7 +195,7 @@ setInterval(autoSync, 120000);
 // Não perder o que foi digitado e não salvo
 (() => {
   const DRAFT = 'av_draft_appt';
-  const SAVE = '#modal-save-btn, #rec-save, #budget-add, #proc-add, #exam-add, #rx-print, #tooth-save';
+  const SAVE = '#modal-save-btn, #rec-save, #budget-add, #proc-add, #exam-add, #rx-print, #tooth-save, #doc-atestado, #doc-tcle';
   const sheet = document.getElementById('modal-sheet');
   let dirty = false;
 
