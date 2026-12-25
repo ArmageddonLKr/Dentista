@@ -37,7 +37,7 @@ const GUIDES = [
   ['Começar o dia', [
     ['Marcar uma consulta', [step('Toque no botão + para marcar.', '#fab-add', 'today'), step('Escreva o nome completo do paciente. Use sempre o mesmo nome, é por ele que o app junta a ficha.', '#f-patient'), step('Escolha o dia e a hora.', '#f-date'), step('Escreva o procedimento e toque em Salvar.', '#modal-save-btn')]],
     ['Atender um paciente', [step('No paciente do dia, toque em Atender. Se não houver ninguém hoje, marque uma consulta primeiro.', '.ac-btn.attend', 'today'), step('Escreva o que foi feito.', '#att-desc'), step('Se cobrou, confira o valor.', '#att-value'), step('Acabou? Finalizar. Vai continuar depois? Salvar e continuar depois.', '#att-done')]],
-    ['Confirmar, editar ou cancelar', [step('No card do paciente, toque em Opções.', '.ac-more', 'today'), step('Aqui ficam Ver, Editar, Confirmar, Concluir e Cancelar. Para registrar o que fez, prefira Atender.', '.ac-actions.open')]],
+    ['Confirmar, editar ou cancelar', [step('No card do paciente, toque em Opções.', '.ac-more', 'today'), step('Aqui ficam Ver, Editar, Confirmar e Cancelar. Para concluir, use o botão Atender.', '.ac-actions.open')]],
     ['Ver a semana ou o mês', [step('Aqui aparece a semana, dia por dia.', '.view-wrap', 'week'), step('No calendário, toque em um dia para ver as consultas.', '.view-wrap', 'month')]],
   ]],
   ['A ficha do paciente', [
@@ -170,3 +170,63 @@ function showWelcome() {
   el.querySelector('[data-w="later"]').addEventListener('click', () => { el.remove(); showToast('Combinado. Aparece de novo quando você abrir o app outra vez.', 5000); });
 }
 addEventListener('load', () => setTimeout(showWelcome, 900));
+
+// ── Paciente sem consulta continua na lista (a ficha não some) ──
+const NAMES_KEY = 'av_patient_names';
+function rememberNames() {
+  const names = readMap(NAMES_KEY);
+  state.appointments.forEach(a => { if (a.patientName) names[a.patientName.toLowerCase()] = a.patientName; });
+  try { localStorage.setItem(NAMES_KEY, JSON.stringify(names)); } catch {}
+  return names;
+}
+const titleCase = k => k.replace(/(^|\s)(\p{L})/gu, (_, sp, c) => sp + c.toUpperCase());
+const patientsFromAppts = uniquePatients;
+uniquePatients = function () {
+  const list = patientsFromAppts(), names = rememberNames();
+  const have = new Set(list.map(p => p.name.toLowerCase()));
+  renameKeys.forEach(k => Object.keys(readMap(k)).forEach(key => {
+    if (have.has(key)) return;
+    have.add(key);
+    list.push({ name: names[key] || titleCase(key), phone: '', count: 0, last: '' });
+  }));
+  return list.sort((a, b) => a.name.localeCompare(b.name));
+};
+const deleteBeforeNames = deleteAppt;
+deleteAppt = function (id) { rememberNames(); deleteBeforeNames(id); };
+
+// ── Nome que já existe: perguntar se é a mesma pessoa, sem travar ──
+function hintSameName(input) {
+  if (state.modalType !== 'add') return;
+  const wrap = input.closest('.ac-wrap');
+  wrap.parentElement.querySelector('.same-name')?.remove();
+  const typed = input.value.trim(), patients = uniquePatients();
+  const found = patients.find(p => p.name.toLowerCase() === typed.toLowerCase());
+  if (!found) return;
+  wrap.insertAdjacentHTML('afterend', '<div class="same-name" role="status"><span></span><button type="button" class="ac-btn">É outra pessoa</button></div>');
+  const box = wrap.nextElementSibling;
+  box.querySelector('span').textContent = 'Já existe ficha com esse nome. Se for a mesma pessoa, é só continuar.';
+  box.querySelector('button').addEventListener('click', () => {
+    let n = 2;
+    while (patients.some(p => p.name.toLowerCase() === `${found.name} (${n})`.toLowerCase())) n++;
+    input.value = `${found.name} (${n})`;
+    box.querySelector('span').textContent = `Vai ficar "${input.value}", com ficha separada.`;
+    box.querySelector('button').remove();
+  });
+}
+['input', 'focusout'].forEach(type => document.addEventListener(type, e => {
+  if (e.target.id !== 'f-patient') return;
+  // focusout espera o toque na sugestão preencher o campo
+  setTimeout(() => e.target.isConnected && hintSameName(e.target), type === 'focusout' ? 200 : 0);
+}));
+
+// ── Concluir nunca deixa o procedimento sem registro: abre o Atender ──
+const cardsBeforeFinish = bindApptCards;
+bindApptCards = function (wrap) {
+  cardsBeforeFinish(wrap);
+  wrap.querySelectorAll('.appt-card [data-action="complete"]').forEach(old => {
+    if (old.parentElement.querySelector('.attend')) return old.remove();
+    const btn = old.cloneNode(true);
+    old.replaceWith(btn);
+    btn.addEventListener('click', e => { e.stopPropagation(); openModal('attend', { id: btn.dataset.id }); });
+  });
+};
