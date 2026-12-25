@@ -29,6 +29,7 @@ const BUDGETS_KEY = 'av_patient_budgets';
 const PRICE_TABLE_KEY = 'av_price_table';
 const PENDING_KEY = 'av_pending_sync';
 const BACKUP_KEY = 'av_backup_pre_sync';
+const DELETED_KEY = 'av_pending_delete';
 
 // ── CLOUD SYNC (Supabase) ──────────────────────────────────
 // `sb` stays null if the CDN script didn't load (e.g. first-ever visit with no
@@ -90,10 +91,21 @@ async function cloudUpsertAppt(a) {
   // Só sai da fila se não houve outra alteração enquanto este envio acontecia.
   if (loadPending()[a.id] === version) setPending(a.id);
 }
+function loadDeleted() {
+  try { return JSON.parse(localStorage.getItem(DELETED_KEY)) || []; } catch { return []; }
+}
+function saveDeleted(list) {
+  try { localStorage.setItem(DELETED_KEY, JSON.stringify(list)); } catch {}
+}
 async function cloudDeleteAppt(id) {
+  if (!loadDeleted().includes(id)) saveDeleted([...loadDeleted(), id]);
   if (!sb) return;
+  // Sem login o banco não apaga nada e não dá erro, então a exclusão continua na fila.
+  const user = await cloudCurrentUser();
+  if (!user) return;
   const { error } = await sb.from('appointments').delete().eq('id', id);
   if (error) throw error;
+  saveDeleted(loadDeleted().filter(x => x !== id));
 }
 async function cloudUpsertSettings() {
   if (!sb) return;
@@ -114,6 +126,7 @@ async function syncFromCloud({ silent } = {}) {
   if (!user) return;
   try {
     // Primeiro envia o que está na fila, depois baixa.
+    await Promise.all(loadDeleted().map(id => cloudDeleteAppt(id).catch(() => {})));
     await Promise.all(state.appointments.filter(a => a.id in loadPending())
       .map(a => cloudUpsertAppt(a).catch(() => {})));
     const [{ data: appts, error: e1 }, { data: settingsRow, error: e2 }] = await Promise.all([
@@ -127,7 +140,8 @@ async function syncFromCloud({ silent } = {}) {
       await Promise.all(state.appointments.map(a => cloudUpsertAppt(a).catch(() => {})));
       showToast(`${state.appointments.length} agendamento(s) enviados para a nuvem.`, 3500);
     } else {
-      const cloud = appts.map(apptFromDbRow);
+      const deleted = new Set(loadDeleted());
+      const cloud = appts.map(apptFromDbRow).filter(a => !deleted.has(a.id));
       const firstRun = localStorage.getItem(PENDING_KEY) === null;
       seedPending(cloud);
       // O que ainda está na fila vale a versão do aparelho; o resto vem da nuvem.
@@ -669,8 +683,8 @@ function renderToday(wrap) {
     ${upcoming ? `
     <div class="next-banner show" id="next-banner">
       <div class="nb-label">Próximo atendimento</div>
-      <div class="nb-name">${upcoming.patientName}</div>
-      <div class="nb-meta">${upcoming.procedure}</div>
+      <div class="nb-name">${esc(upcoming.patientName)}</div>
+      <div class="nb-meta">${esc(upcoming.procedure)}</div>
       <div class="nb-time">${upcoming.startTime}</div>
     </div>` : ''}
 
@@ -947,7 +961,7 @@ function renderPatients(wrap) {
     </div>
     <div class="pat-search">
       ${iconSVG('search')}
-      <input type="text" id="pat-search-inp" placeholder="Buscar paciente..." value="${state.searchQuery}">
+      <input type="text" id="pat-search-inp" placeholder="Buscar paciente..." value="${esc(state.searchQuery)}">
     </div>
     <div class="pat-list">
       ${patients.length===0
@@ -1271,7 +1285,7 @@ function renderSettings(wrap) {
         <div class="set-item">
           <div class="set-item-l">
             <div class="set-icon">${iconSVG('upload')}</div>
-            <div><div class="set-lbl">Importar dados</div><div class="set-sub">Carregar agendamentos de um arquivo JSON</div></div>
+            <div><div class="set-lbl">Importar dados</div><div class="set-sub">Carregar um backup (arquivo JSON)</div></div>
           </div>
           <button class="ac-btn" id="import-btn" style="flex:none">Importar</button>
         </div>
@@ -1295,6 +1309,17 @@ function renderSettings(wrap) {
             <div><div class="set-lbl">Sincronizado com a nuvem</div><div class="set-sub">Os agendamentos aparecem automaticamente em qualquer aparelho com este app</div></div>
           </div>
         </div>
+      </div>
+    </div>` : sb ? `
+    <div class="set-section">
+      <div class="set-section-title">Sincronização</div>
+      <div class="set-card">
+        <form class="login-form" id="login-form">
+          <div class="set-sub">Entre para salvar na nuvem. Sem entrar, tudo continua salvo neste aparelho.</div>
+          <input type="email" id="login-email" autocomplete="username" placeholder="E-mail" value="${esc(window.AV_ACCOUNT_EMAIL||'')}" required>
+          <input type="password" id="login-pass" autocomplete="current-password" placeholder="Senha" required>
+          <button type="submit" class="btn btn-primary">Entrar</button>
+        </form>
       </div>
     </div>` : ''}
 
@@ -1337,6 +1362,12 @@ function renderSettings(wrap) {
   wrap.querySelector('#work-start').addEventListener('change',e=>{state.workStart=parseInt(e.target.value);saveSettings();});
   wrap.querySelector('#work-end').addEventListener('change',e=>{state.workEnd=parseInt(e.target.value);saveSettings();});
   wrap.querySelector('#export-btn').addEventListener('click',exportData);
+  wrap.querySelector('#login-form')?.addEventListener('submit',async e=>{
+    e.preventDefault();
+    const ok = await cloudSignIn(wrap.querySelector('#login-email').value.trim(), wrap.querySelector('#login-pass').value);
+    showToast(ok ? 'Conectado. Sincronizando.' : 'Não foi possível entrar. Confira a senha e a internet.', 3500);
+    if (ok) renderSettings();
+  });
   wrap.querySelector('#import-btn').addEventListener('click',()=>wrap.querySelector('#import-file').click());
   wrap.querySelector('#import-file').addEventListener('change',importData);
   wrap.querySelector('#clear-btn').addEventListener('click',()=>{
@@ -1449,13 +1480,13 @@ function renderAddModal(prefill={}) {
       <div class="form-group">
         <label>Paciente *</label>
         <div class="ac-wrap">
-          <input type="text" id="f-patient" placeholder="Nome do paciente" value="${prefill.patientName||''}" autocomplete="off">
+          <input type="text" id="f-patient" placeholder="Nome do paciente" value="${esc(prefill.patientName||'')}" autocomplete="off">
           <div class="ac-dropdown hidden" id="ac-drop"></div>
         </div>
       </div>
       <div class="form-group">
         <label>Telefone</label>
-        <input type="tel" id="f-phone" placeholder="(00) 00000-0000" value="${prefill.patientPhone||''}">
+        <input type="tel" id="f-phone" placeholder="(00) 00000-0000" value="${esc(prefill.patientPhone||'')}">
       </div>
       <div class="form-group">
         <label>Procedimento *</label>
@@ -1913,7 +1944,13 @@ function lastExportLabel() {
   return `Último backup: há ${days} dias`;
 }
 function exportData() {
-  const data = {appointments:state.appointments, exportedAt:isoNow(), version:'1.0'};
+  const data = {
+    appointments:state.appointments,
+    patientRecords:loadPatientRecords(),
+    patientBudgets:loadPatientBudgets(),
+    priceTable:loadPriceTable(),
+    exportedAt:isoNow(), version:'1.1',
+  };
   const blob = new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -1922,6 +1959,24 @@ function exportData() {
   localStorage.setItem(LAST_EXPORT_KEY, Date.now().toString());
   showToast('Dados exportados!');
   renderSettings();
+}
+// Junta prontuários, orçamentos e preços: em conflito, vale o mais recente.
+function importExtras(parsed) {
+  const merge = (key, current, incoming) => {
+    if (!incoming || typeof incoming !== 'object') return;
+    Object.entries(incoming).forEach(([name, v]) => {
+      if (!current[name] || (v?.updatedAt||'') > (current[name].updatedAt||'')) current[name] = v;
+    });
+    try { localStorage.setItem(key, JSON.stringify(current)); }
+    catch { showToast('Não foi possível salvar (armazenamento cheio ou bloqueado).', 4000); }
+  };
+  merge(RECORDS_KEY, loadPatientRecords(), parsed.patientRecords);
+  merge(BUDGETS_KEY, loadPatientBudgets(), parsed.patientBudgets);
+  if (Array.isArray(parsed.priceTable)) {
+    const list = loadPriceTable();
+    parsed.priceTable.forEach(p => { if (p?.name && !findPriceTableEntry(p.name)) list.push(p); });
+    savePriceTable(list);
+  }
 }
 function importData(e) {
   const file = e.target.files[0];
@@ -1946,8 +2001,10 @@ function importData(e) {
           status: STATUS_LABELS[a.status] ? a.status : 'scheduled',
           startTime: typeof a.startTime === 'string' ? a.startTime : '',
         }));
-      if (!appts.length) { showToast('Nenhum agendamento válido no arquivo.'); return; }
-      if (confirm(`Importar ${appts.length} agendamento(s)? Isso vai juntar com os dados atuais.`)) {
+      const hasExtras = !!(parsed.patientRecords || parsed.patientBudgets || parsed.priceTable);
+      if (!appts.length && !hasExtras) { showToast('Nenhum dado válido no arquivo.'); return; }
+      if (confirm(`Importar ${appts.length} agendamento(s)${hasExtras ? ', prontuários, orçamentos e preços' : ''}? Isso vai juntar com os dados atuais.`)) {
+        importExtras(parsed);
         const added = appts.filter(a=>!state.appointments.find(x=>x.id===a.id));
         added.forEach(a=>state.appointments.push(a));
         saveAppointments();
@@ -2000,21 +2057,44 @@ function iconSVG(name, size=20) {
 }
 
 // ── CLOUD SIGN-IN ──────────────────────────────────────────
-// There's only one user of this app (Anderson), so there's no login screen —
-// the app signs itself in with a fixed account (window.AV_ACCOUNT_*, from
-// supabase-config.js) so every device syncs to the same agenda automatically.
+// O aparelho entra uma vez e a sessão fica salva. Sem sessão o app continua
+// funcionando normalmente e guarda tudo na fila até alguém entrar.
 async function ensureCloudSignedIn() {
-  if (!sb || !window.AV_ACCOUNT_EMAIL) return false;
+  if (!sb) return false;
   try {
     const { data: { session } } = await sb.auth.getSession();
-    if (session) return true;
-    const { error } = await sb.auth.signInWithPassword({
-      email: window.AV_ACCOUNT_EMAIL, password: window.AV_ACCOUNT_PASSWORD,
-    });
-    return !error;
+    return !!session;
   } catch {
     return false;
   }
+}
+async function connectCloud() {
+  const user = await cloudCurrentUser();
+  if (!user) return;
+  state.userEmail = user.email;
+  document.getElementById('sync-banner')?.remove();
+  await withTimeout(syncFromCloud(), 8000);
+  subscribeRealtime(user.id);
+}
+async function cloudSignIn(email, password) {
+  if (!sb) return false;
+  try {
+    const { error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) return false;
+  } catch { return false; }
+  await connectCloud();
+  return true;
+}
+function showSyncBanner() {
+  const main = document.getElementById('main-content');
+  if (!main || document.getElementById('sync-banner')) return;
+  const b = document.createElement('button');
+  b.id = 'sync-banner';
+  b.type = 'button';
+  b.className = 'sync-banner';
+  b.textContent = 'Sincronização pausada. Toque para entrar.';
+  b.addEventListener('click', () => switchView('settings'));
+  main.prepend(b);
 }
 
 // ── INSTALL PROMPT ─────────────────────────────────────────
@@ -2205,18 +2285,12 @@ async function startApp() {
   if (params.get('action')==='new') openModal('add',{});
   if (params.get('view')) switchView(params.get('view'));
 
-  // Sign in silently, then pull the latest agenda from the cloud and keep listening
+  // With a saved session, pull the latest agenda from the cloud and keep listening
   // for changes made from other devices. Capped so a slow connection can't leave a
   // first-time device stuck on the spinner indefinitely.
   const signedIn = await withTimeout(ensureCloudSignedIn(), 8000);
-  if (signedIn) {
-    const user = await cloudCurrentUser();
-    if (user) {
-      state.userEmail = user.email;
-      await withTimeout(syncFromCloud(), 8000);
-      subscribeRealtime(user.id);
-    }
-  }
+  if (signedIn) await connectCloud();
+  else if (sb && navigator.onLine) showSyncBanner();
   if (!hadLocalCache) renderView(); // guarantee at least one paint even if the cloud step above never resolved
 }
 
