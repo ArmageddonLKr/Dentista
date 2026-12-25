@@ -575,20 +575,6 @@ function applyTheme(t) {
 }
 
 // ── TOAST ──────────────────────────────────────────────────
-function showToast(msg, duration=2500) {
-  const el = document.getElementById('toast');
-  // Push toast above install prompt if it's visible
-  const ip = document.getElementById('install-prompt');
-  if (ip?.classList.contains('show')) {
-    el.style.bottom = 'calc(var(--nav) + 180px + env(safe-area-inset-bottom,0px))';
-  } else {
-    el.style.bottom = '';
-  }
-  el.textContent = msg;
-  el.classList.add('show');
-  clearTimeout(el._t);
-  el._t = setTimeout(()=>{ el.classList.remove('show'); el.style.bottom=''; }, duration);
-}
 
 // ── RENDER SYSTEM ──────────────────────────────────────────
 // The mobile bottom nav has no room for Histórico/Prontuário/Orçamento as
@@ -614,7 +600,8 @@ function renderView() {
     prices:renderPriceTableView, finance:renderFinance,
   };
   (renders[state.view]||renderToday)(wrap);
-  if (state.view==='today') { paintDayExams(wrap); paintBackupReminder(wrap); }
+  if (state.view==='today') { paintDayExams(wrap); paintBackupReminder(wrap); paintDayHero(wrap); }
+  paintBell();
   if (state.view==='settings') paintPinSettings(wrap);
   paintSyncBanner();
   updatePendingCount();
@@ -805,6 +792,13 @@ function buildApptCard(a, idx=0) {
   </div>`;
 }
 
+function setStatusWithUndo(id, status, message) {
+  const before = getApptById(id)?.status;
+  updateStatus(id, status);
+  renderView();
+  showToast(message, 2800, {undo:()=>{ updateStatus(id, before); renderView(); }});
+}
+
 function bindApptCards(wrap) {
   wrap.querySelectorAll('[data-action]').forEach(btn=>{
     btn.addEventListener('click', e=>{
@@ -812,9 +806,9 @@ function bindApptCards(wrap) {
       const {action, id} = btn.dataset;
       if (action==='detail') openModal('detail',{id});
       else if (action==='edit') openModal('edit',{id});
-      else if (action==='confirm') { updateStatus(id,'confirmed'); renderView(); showToast('Consulta confirmada!'); }
-      else if (action==='complete') { updateStatus(id,'completed'); renderView(); celebrate(); showToast('Consulta concluída!'); }
-      else if (action==='cancel') { if(confirm('Cancelar este agendamento?')){ updateStatus(id,'cancelled'); renderView(); showToast('Agendamento cancelado.'); } }
+      else if (action==='confirm') setStatusWithUndo(id,'confirmed','Consulta confirmada!');
+      else if (action==='complete') { setStatusWithUndo(id,'completed','Consulta concluída!'); celebrate(); }
+      else if (action==='cancel') { if(confirm('Cancelar este agendamento?')) setStatusWithUndo(id,'cancelled','Agendamento cancelado.'); }
       else if (action==='call') { const a=getApptById(id); if(a?.patientPhone) window.open(`tel:${a.patientPhone}`); }
     });
   });
@@ -2375,9 +2369,7 @@ document.addEventListener('DOMContentLoaded', ()=>{
   });
 
   // Notification icon
-  document.getElementById('btn-notify')?.addEventListener('click',()=>{
-    switchView('settings');
-  });
+  document.getElementById('btn-notify')?.addEventListener('click',openNotices);
 
   // Install button (header)
   document.getElementById('install-btn')?.addEventListener('click',async()=>{

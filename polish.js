@@ -1,0 +1,142 @@
+/* Avisos, central de notificações, resumo do dia e movimento. */
+'use strict';
+
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ── Avisos empilhados, com tipo, barra de tempo e "Desfazer" ──
+function showToast(msg, duration = 2800, opts = {}) {
+  let box = document.getElementById('toasts');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'toasts';
+    box.setAttribute('role', 'status');
+    box.setAttribute('aria-live', 'polite');
+    document.body.appendChild(box);
+  }
+  const kind = /não|incorreta|maior|preencha|escreva|use |espere|conecte/i.test(msg) ? 'warn'
+    : /salv|confirm|conclu|ativad|export|remov|restaur|importad/i.test(msg) ? 'ok' : 'info';
+  const life = opts.undo ? 6000 : duration;
+  const el = document.createElement('div');
+  el.className = `note note-${kind}`;
+  el.style.setProperty('--life', `${life}ms`);
+  el.innerHTML = `<span class="note-ico">${iconSVG(kind === 'ok' ? 'check' : kind === 'warn' ? 'x' : 'clock', 14)}</span>
+    <span class="note-msg">${esc(msg)}</span>${opts.undo ? '<button type="button">Desfazer</button>' : ''}<i></i>`;
+  const close = () => { el.classList.add('leaving'); setTimeout(() => el.remove(), 220); };
+  el.querySelector('button')?.addEventListener('click', () => { opts.undo(); close(); });
+  box.appendChild(el);
+  while (box.children.length > 3) box.firstElementChild.remove();
+  setTimeout(close, life);
+}
+
+// ── Central de notificações (o sino) ──
+function noticeList() {
+  const t = today(), out = [];
+  apptsByDate(t).filter(a => a.status === 'scheduled').forEach(a =>
+    out.push({ icon: 'clock', title: `Confirmar ${a.patientName}`, text: `Hoje às ${a.startTime}`, go: () => openModal('detail', { id: a.id }) }));
+  examsOfDay(t).forEach(e =>
+    out.push({ icon: 'file-text', title: `Exame: ${e.name}`, text: `${e.patient} ${e.time || ''}`, go: () => openModal('patient', { name: e.patient, tab: 'exams' }) }));
+  Object.values(loadClinical()).forEach(c => (c.exams || []).filter(e => !e.deletedAt && examState(e) === 'done').forEach(e =>
+    out.push({ icon: 'eye', title: 'Exame para avaliar', text: `${e.name} · ${c.name}`, go: () => openModal('patient', { name: c.name, tab: 'exams' }) })));
+  if (state.needsLogin) out.push({ icon: 'x', title: 'Sincronização pausada', text: 'Entre para salvar na nuvem', go: () => switchView('settings') });
+  return out;
+}
+function paintBell() {
+  document.getElementById('btn-notify')?.classList.toggle('has-news', noticeList().length > 0);
+}
+function openNotices() {
+  const sheet = document.getElementById('modal-sheet');
+  const list = noticeList();
+  sheet.innerHTML = `
+    <div class="modal-handle"></div>
+    <div class="modal-hdr"><span class="modal-title">Notificações</span><button class="modal-close" id="modal-close-btn">${iconSVG('x')}</button></div>
+    <div class="modal-body">
+      ${list.length ? list.map((n, i) => `<button class="notice" data-n="${i}" style="--i:${i}"><span class="set-icon">${iconSVG(n.icon, 18)}</span><span><strong>${esc(n.title)}</strong><small>${esc(n.text)}</small></span></button>`).join('')
+        : '<div class="fin-empty">Tudo em dia por aqui.</div>'}
+      <button class="btn btn-secondary fin-export" id="notice-config">Configurar lembretes</button>
+    </div>`;
+  sheet.querySelector('#modal-close-btn').addEventListener('click', closeModal);
+  sheet.querySelector('#notice-config').addEventListener('click', () => { closeModal(); switchView('settings'); });
+  sheet.querySelectorAll('[data-n]').forEach(b => b.addEventListener('click', () => {
+    const n = list[b.dataset.n];
+    closeModal();
+    setTimeout(n.go, 360);
+  }));
+  requestAnimationFrame(() => document.getElementById('modal-ovl').classList.add('vis'));
+}
+
+// ── Saudação e anel do dia ──
+function paintDayHero(wrap) {
+  if (state.selectedDate !== today()) return;
+  const list = apptsByDate(today()).filter(a => a.status !== 'cancelled');
+  const done = list.filter(a => a.status === 'completed').length;
+  const h = new Date().getHours();
+  const hello = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
+  const text = !list.length ? 'Agenda livre hoje.' : done === list.length ? 'Todos os atendimentos concluídos.'
+    : `Faltam ${list.length - done} de ${list.length} atendimentos.`;
+  wrap.querySelector('.today-topbar')?.insertAdjacentHTML('afterend', `
+    <div class="day-hero">
+      <div><div class="day-hello">${hello}, doutor</div><div class="day-text">${text}</div></div>
+      <svg viewBox="0 0 44 44" role="img" aria-label="${done} de ${list.length} concluídos">
+        <circle cx="22" cy="22" r="18"/><circle class="ring" cx="22" cy="22" r="18" pathLength="100" style="--p:${list.length ? Math.round(done / list.length * 100) : 0}"/>
+        <text x="22" y="26">${done}/${list.length}</text>
+      </svg>
+    </div>`);
+}
+
+// ── Gotículas ao concluir ──
+const drawCheck = celebrate;
+celebrate = function () {
+  drawCheck();
+  navigator.vibrate?.(30);
+  if (calm()) return;
+  const box = document.createElement('div');
+  box.className = 'burst';
+  box.innerHTML = Array.from({ length: 16 }, (_, i) =>
+    `<b style="--a:${i * 22.5}deg;--d:${70 + (i % 4) * 22}px;--s:${6 + (i % 3) * 3}px"></b>`).join('');
+  document.body.appendChild(box);
+  setTimeout(() => box.remove(), 900);
+};
+
+// ── Troca de tela suave e destaque que desliza no menu ──
+function moveNavPill() {
+  const nav = document.getElementById('bottom-nav');
+  const active = nav?.querySelector('.nav-btn.active');
+  if (!active || !active.offsetWidth) return;
+  let pill = nav.querySelector('.nav-pill');
+  if (!pill) { pill = document.createElement('i'); pill.className = 'nav-pill'; nav.prepend(pill); }
+  pill.style.width = `${active.offsetWidth}px`;
+  pill.style.transform = `translateX(${active.offsetLeft - pill.offsetLeft}px)`;
+}
+const plainSwitch = switchView;
+switchView = function (v) {
+  const run = () => { plainSwitch(v); moveNavPill(); };
+  if (!document.startViewTransition || calm() || document.hidden) return run();
+  // Um toque rápido em outra aba cancela a transição anterior; isso é esperado.
+  const vt = document.startViewTransition(run);
+  [vt.ready, vt.finished].forEach(p => p.catch(() => {}));
+};
+addEventListener('resize', moveNavPill);
+
+// Onda no ponto do toque.
+document.addEventListener('pointerdown', e => {
+  const t = e.target.closest('.btn, .ac-btn, .more-item, .fab, .notice, .pending-item');
+  if (!t || calm()) return;
+  const r = t.getBoundingClientRect();
+  t.style.setProperty('--x', `${e.clientX - r.left}px`);
+  t.style.setProperty('--y', `${e.clientY - r.top}px`);
+  t.classList.remove('rippling');
+  void t.offsetWidth;
+  t.classList.add('rippling');
+});
+
+// Arrastar a alça para baixo fecha a ficha.
+let dragFrom = null;
+document.addEventListener('touchstart', e => {
+  dragFrom = e.target.closest('.modal-handle, .modal-hdr') ? e.touches[0].clientY : null;
+}, { passive: true });
+document.addEventListener('touchend', e => {
+  if (dragFrom !== null && e.changedTouches[0].clientY - dragFrom > 90) closeModal();
+  dragFrom = null;
+}, { passive: true });
+
+document.addEventListener('DOMContentLoaded', () => { setTimeout(() => { moveNavPill(); paintBell(); }, 600); });

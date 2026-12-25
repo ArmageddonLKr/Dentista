@@ -99,7 +99,15 @@ function bindTrash(body, name, data, list, redraw, after = () => {}) {
     const x = list.find(i => i.id === id);
     if (value) x.deletedAt = value; else delete x.deletedAt;
     after(x);
-    if (saveClinical(name, data)) redraw();
+    if (!saveClinical(name, data)) return;
+    redraw();
+    if (value) showToast('Movido para Excluídos.', 2800, { undo: () => {
+      const fresh = getClinical(name);
+      const item = [...fresh.procedures, ...fresh.exams, ...fresh.prescriptions].find(i => i.id === id);
+      delete item.deletedAt;
+      after(item);
+      if (saveClinical(name, fresh)) openModal('patient', { name, tab: state.patientTab });
+    } });
   };
   body.querySelectorAll('[data-trash]').forEach(b => holdToDelete(b, () => set(b.dataset.trash, isoNow())));
   body.querySelectorAll('[data-restore]').forEach(b => b.addEventListener('click', () => set(b.dataset.restore, null)));
