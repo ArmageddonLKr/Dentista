@@ -27,6 +27,8 @@ const CLOUD_SYNCED_KEY = 'av_cloud_synced';
 const RECORDS_KEY = 'av_patient_records';
 const BUDGETS_KEY = 'av_patient_budgets';
 const PRICE_TABLE_KEY = 'av_price_table';
+const PENDING_KEY = 'av_pending_sync';
+const BACKUP_KEY = 'av_backup_pre_sync';
 
 // ── CLOUD SYNC (Supabase) ──────────────────────────────────
 // `sb` stays null if the CDN script didn't load (e.g. first-ever visit with no
@@ -58,12 +60,35 @@ async function cloudCurrentUser() {
   try { const { data } = await sb.auth.getUser(); return data?.user || null; }
   catch { return null; }
 }
+// Fila de envio: { id: updatedAt } do que foi salvo aqui e ainda não chegou na nuvem.
+function loadPending() {
+  try { return JSON.parse(localStorage.getItem(PENDING_KEY)) || {}; } catch { return {}; }
+}
+function setPending(id, value) {
+  const p = loadPending();
+  if (value === undefined) delete p[id]; else p[id] = value;
+  try { localStorage.setItem(PENDING_KEY, JSON.stringify(p)); } catch {}
+}
+// Roda uma vez, para o que foi salvo antes de a fila existir (ex.: com o banco pausado):
+// entra na fila o que é mais recente que tudo que está na nuvem. Guarda uma cópia antes.
+function seedPending(cloud) {
+  if (localStorage.getItem(PENDING_KEY) !== null) return;
+  try { localStorage.setItem(BACKUP_KEY, JSON.stringify(state.appointments)); } catch {}
+  const newest = Math.max(0, ...cloud.map(a => Date.parse(a.updatedAt) || 0));
+  const pending = loadPending();
+  state.appointments.forEach(a => { if (Date.parse(a.updatedAt) > newest) pending[a.id] = a.updatedAt; });
+  localStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+}
 async function cloudUpsertAppt(a) {
+  const version = a.updatedAt || '';
+  setPending(a.id, version);
   if (!sb) return;
   const user = await cloudCurrentUser();
   if (!user) return;
   const { error } = await sb.from('appointments').upsert(apptToDbRow(a, user.id));
   if (error) throw error;
+  // Só sai da fila se não houve outra alteração enquanto este envio acontecia.
+  if (loadPending()[a.id] === version) setPending(a.id);
 }
 async function cloudDeleteAppt(id) {
   if (!sb) return;
@@ -88,6 +113,9 @@ async function syncFromCloud({ silent } = {}) {
   const user = await cloudCurrentUser();
   if (!user) return;
   try {
+    // Primeiro envia o que está na fila, depois baixa.
+    await Promise.all(state.appointments.filter(a => a.id in loadPending())
+      .map(a => cloudUpsertAppt(a).catch(() => {})));
     const [{ data: appts, error: e1 }, { data: settingsRow, error: e2 }] = await Promise.all([
       sb.from('appointments').select('*').order('date').order('start_time'),
       sb.from('settings').select('*').maybeSingle(),
@@ -99,8 +127,17 @@ async function syncFromCloud({ silent } = {}) {
       await Promise.all(state.appointments.map(a => cloudUpsertAppt(a).catch(() => {})));
       showToast(`${state.appointments.length} agendamento(s) enviados para a nuvem.`, 3500);
     } else {
-      state.appointments = appts.map(apptFromDbRow);
+      const cloud = appts.map(apptFromDbRow);
+      const firstRun = localStorage.getItem(PENDING_KEY) === null;
+      seedPending(cloud);
+      // O que ainda está na fila vale a versão do aparelho; o resto vem da nuvem.
+      const pending = loadPending();
+      const local = state.appointments.filter(a => a.id in pending);
+      const kept = new Set(local.map(a => a.id));
+      state.appointments = [...cloud.filter(a => !kept.has(a.id)), ...local];
       saveAppointments();
+      // Na primeira vez a fila acabou de ser criada: envia já, sem tirar da lista.
+      if (firstRun) await Promise.all(local.map(x => cloudUpsertAppt(x).catch(() => {})));
     }
 
     if (settingsRow) {
@@ -351,6 +388,7 @@ function deleteAppt(id) {
   state.appointments = state.appointments.filter(a=>a.id!==id);
   saveAppointments();
   updatePendingCount();
+  setPending(id);
   cloudDeleteAppt(id).catch(()=>showToast('Removido neste aparelho, mas não sincronizado (sem conexão?).', 3500));
 }
 function updateStatus(id, status) {
