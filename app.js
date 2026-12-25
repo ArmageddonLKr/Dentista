@@ -1710,6 +1710,12 @@ function renderDetailModal(id) {
       <button class="btn btn-primary" id="detail-done">OK</button>
     </div>
   `;
+  if (a.patientName) {
+    sheet.querySelector('.detail-grid').insertAdjacentHTML('afterend','<div class="detail-pending"></div>');
+    paintPending(sheet.querySelector('.detail-pending'), a.patientName);
+    sheet.querySelector('.detail-pending').insertAdjacentHTML('beforeend','<button class="ac-btn open-patient" type="button">Abrir ficha do paciente</button>');
+    sheet.querySelector('.open-patient').addEventListener('click',()=>openModal('patient',{name:a.patientName}));
+  }
   sheet.querySelector('#modal-close-btn').addEventListener('click',closeModal);
   sheet.querySelector('#detail-done').addEventListener('click',closeModal);
   sheet.querySelector('#detail-edit')?.addEventListener('click',()=>openModal('edit',{id}));
@@ -1801,6 +1807,7 @@ function renderPatientHistoryTab(body, name, history, phone) {
       <button class="btn btn-primary" id="ph-new">+ Agendar</button>
     </div>
   `;
+  paintPending(body.querySelector('.pat-history-stats')?.nextElementSibling, name);
   body.querySelector('#ph-call')?.addEventListener('click',()=>window.open(`tel:${phone}`));
   body.querySelector('#ph-new').addEventListener('click',()=>openModal('add',{patientName:name,patientPhone:phone}));
   body.querySelectorAll('[data-id]').forEach(item=>{
@@ -1827,6 +1834,10 @@ function renderPatientRecordTab(body, name) {
         <textarea id="rec-conditions" rows="2" placeholder="Ex: Diabetes, Hipertensão...">${esc(rec.conditions)}</textarea>
       </div>
       <div class="form-group" style="margin-bottom:0">
+        <label>Recado para o próximo atendimento</label>
+        <textarea id="rec-next" rows="2" placeholder="Ex: conferir a panorâmica e a sutura">${esc(rec.nextVisit||'')}</textarea>
+      </div>
+      <div class="form-group" style="margin-bottom:0">
         <label>Anotações clínicas</label>
         <textarea id="rec-notes" rows="6" placeholder="Anamnese, evolução do tratamento, observações gerais...">${esc(rec.notes)}</textarea>
       </div>
@@ -1841,6 +1852,7 @@ function renderPatientRecordTab(body, name) {
       medications: body.querySelector('#rec-medications').value.trim(),
       conditions: body.querySelector('#rec-conditions').value.trim(),
       notes: body.querySelector('#rec-notes').value.trim(),
+      nextVisit: body.querySelector('#rec-next').value.trim(),
     });
     showToast('Prontuário salvo neste aparelho.');
     renderPatientRecordTab(body, name);

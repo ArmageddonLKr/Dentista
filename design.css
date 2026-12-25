@@ -158,3 +158,16 @@ body { font-variant-numeric:tabular-nums; -webkit-tap-highlight-color:transparen
 @media (max-width:360px){ .detail-cell { padding-inline:6px; } .detail-cell-lbl { font-size:9px; letter-spacing:0; } }
 
 .nb-name, .nb-meta, .nb-label { padding-right:104px; overflow-wrap:anywhere; }
+
+/* Pendências do próximo atendimento, editar e lixeira */
+.detail-pending { padding:0 var(--sp-md) var(--sp-sm); }
+.pending { margin-bottom:var(--sp-md); display:flex; flex-direction:column; gap:6px; }
+.pending-item { display:flex; flex-direction:column; align-items:flex-start; text-align:left; min-height:44px; padding:8px 12px; border-radius:10px; background:var(--bg-inp); border:1px solid var(--bdr); border-left:3px solid var(--acc); color:var(--tx1); font-size:13px; overflow-wrap:anywhere; }
+.pending-item strong { font-size:11px; text-transform:uppercase; letter-spacing:.5px; color:var(--tx3); }
+.pending-item.alert { border-left-color:var(--s-cancelled); }
+.pending-item.alert strong { color:var(--s-cancelled); }
+.open-patient { width:100%; justify-content:center; }
+.fin-acts { flex-wrap:wrap; align-items:center; }
+.exam-status { min-height:40px; max-width:130px; }
+.trash { margin-top:var(--sp-md); color:var(--tx2); font-size:13px; }
+.trash summary { min-height:40px; cursor:pointer; }
