@@ -2111,7 +2111,12 @@ async function ensureCloudSignedIn() {
   if (!sb) return false;
   try {
     const { data: { session } } = await sb.auth.getSession();
-    return !!session;
+    if (session) return true;
+    if (!window.AV_ACCOUNT_PASSWORD) return false;
+    const { error } = await sb.auth.signInWithPassword({
+      email: window.AV_ACCOUNT_EMAIL, password: window.AV_ACCOUNT_PASSWORD,
+    });
+    return !error;
   } catch {
     return false;
   }

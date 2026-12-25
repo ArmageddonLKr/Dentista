@@ -215,3 +215,23 @@ renderTeethTab = function (body, name) {
   };
   draw();
 };
+
+// ── Proteção do que já está salvo no aparelho ──
+const KEEP_KEYS = ['av_appointments', 'av_patient_records', 'av_patient_budgets', 'av_price_table'];
+// Cópia única, feita antes de a versão nova mexer em qualquer coisa
+if (!localStorage.getItem('av_copia_antes_v22')) {
+  try { localStorage.setItem('av_copia_antes_v22', JSON.stringify(Object.fromEntries(KEEP_KEYS.map(k => [k, localStorage.getItem(k)])))); } catch {}
+}
+// Consulta que a sincronização tirar da tela fica guardada em av_resgate
+const syncBeforeRescue = syncFromCloud;
+syncFromCloud = async function (options) {
+  const before = [...state.appointments];
+  await syncBeforeRescue(options);
+  const now = new Set(state.appointments.map(a => a.id)), deleted = new Set(loadDeleted());
+  const gone = before.filter(a => !now.has(a.id) && !deleted.has(a.id));
+  if (!gone.length) return;
+  try {
+    const kept = JSON.parse(localStorage.getItem('av_resgate') || '[]').filter(a => !gone.some(g => g.id === a.id));
+    localStorage.setItem('av_resgate', JSON.stringify([...kept, ...gone].slice(-500)));
+  } catch {}
+};
