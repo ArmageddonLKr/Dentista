@@ -78,15 +78,31 @@ function paintDayHero(wrap) {
   const hello = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
   const text = !list.length ? 'Agenda livre hoje.' : done === list.length ? `Dia concluído! ${done} atendimento${done > 1 ? 's' : ''} feito${done > 1 ? 's' : ''}. Bom descanso.`
     : `Faltam ${list.length - done} de ${list.length} atendimentos.`;
+  // Hierarquia: o que importa agora (hora e nome do próximo) vem maior que todo o resto
+  const next = list.find(a => a.status !== 'completed' && a.status !== 'noshow');
+  const alergia = next && getPatientRecord(next.patientName).allergies;
   wrap.querySelector('.today-topbar')?.insertAdjacentHTML('afterend', `
     <div class="day-hero">
-      <div><div class="day-hello">${hello}, Anderson</div><div class="day-text">${text}</div></div>
+      <div class="day-top"><div><div class="day-hello">${hello}, Anderson</div><div class="day-text">${text}</div></div>
       <svg viewBox="0 0 44 44" role="img" aria-label="${done} de ${list.length} concluídos">
         <circle cx="22" cy="22" r="18"/><circle class="ring" cx="22" cy="22" r="18" pathLength="100" style="--p:${list.length ? Math.round(done / list.length * 100) : 0}"/>
         <text x="22" y="26">${done}/${list.length}</text>
-      </svg>
+      </svg></div>
+      ${next ? `<div class="next">
+        <div class="next-time">${esc(next.startTime)}</div>
+        <div class="next-who"><div class="next-label">Próximo paciente</div>
+          <div class="next-name">${esc(next.patientName)}</div>
+          <div class="next-proc">${esc(next.procedure || '')}</div>
+          ${alergia ? `<div class="next-alert">Alergia: ${esc(alergia)}</div>` : ''}</div>
+        <button type="button" class="next-go">Atender</button></div>` : ''}
     </div>`);
+  wrap.querySelector('.next-go')?.addEventListener('click', () => openModal('attend', { id: next.id }));
 }
+
+// Luz ambiente: acompanha a hora do dia, sem trocar as cores do tema
+const paintLight = () => { const h = new Date().getHours(); document.documentElement.dataset.light = h >= 5 && h < 12 ? 'manha' : h < 18 && h >= 12 ? 'tarde' : 'noite'; };
+paintLight();
+setInterval(paintLight, 600000);
 
 // ── Gotículas ao concluir ──
 const drawCheck = celebrate;
