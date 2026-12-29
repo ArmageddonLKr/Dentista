@@ -1,0 +1,32 @@
+/* Hierarquia, grade de 8, quatro tamanhos de letra, vidro em camadas e luz ambiente */
+:root { --t-s:12px; --t-m:14px; --t-l:18px; --t-xl:40px; --luz:rgba(255,255,255,.10); }
+html[data-light="manha"] { --luz:rgba(255,196,120,.22); }
+html[data-light="tarde"] { --luz:rgba(150,205,255,.18); }
+html[data-light="noite"] { --luz:rgba(120,110,230,.20); }
+.main-content { background-image:radial-gradient(120% 60% at 80% -10%, var(--luz), transparent 70%); background-attachment:local; }
+
+/* Próximo paciente: o maior item da tela */
+.day-hero { display:block; padding:16px; margin-bottom:16px; border:1px solid rgba(255,255,255,.16); }
+.day-top { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.day-hello { font-size:var(--t-l); } .day-text { font-size:var(--t-m); }
+.next { display:grid; grid-template-columns:auto minmax(0,1fr); gap:8px 16px; align-items:center; margin-top:16px; padding:16px; border-radius:16px; background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.22); -webkit-backdrop-filter:blur(16px); backdrop-filter:blur(16px); }
+.next-label { font-size:var(--t-s); opacity:.85; }
+.next-time { font-size:var(--t-xl); font-weight:800; line-height:1.1; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+.next-name { font-size:var(--t-l); font-weight:700; overflow-wrap:anywhere; }
+.next-proc { font-size:var(--t-m); opacity:.85; }
+.next-alert { display:inline-block; margin-top:8px; padding:4px 8px; border-radius:8px; background:#7a1220; color:#fff; font-size:var(--t-s); font-weight:700; }
+.next-go { grid-column:1 / -1; width:100%; margin-top:8px; min-height:48px; border:0; border-radius:12px; background:#fff; color:#14213d; font:800 var(--t-m)/1 inherit; cursor:pointer; }
+@media (min-width:768px) { .next { grid-template-columns:auto minmax(0,1fr) 200px; } .next-go { grid-column:auto; margin:0; } }
+
+/* Card da consulta: mesma escala e grade */
+.appt-card { padding:16px; }
+.ac-patient { font-size:var(--t-l); }
+.ac-meta, .ac-meta-item, .ac-btn { font-size:var(--t-m); }
+.ac-badge, .ac-alert { font-size:var(--t-s); }
+.ac-meta { gap:8px 16px; margin-top:8px; }
+.ac-actions { gap:8px; margin-top:16px; }
+
+/* Vidro em camadas: o que flutua deixa o fundo passar */
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+  .app-hdr, .bottom-nav { -webkit-backdrop-filter:blur(18px) saturate(1.4); backdrop-filter:blur(18px) saturate(1.4); }
+}
